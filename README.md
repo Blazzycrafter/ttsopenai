@@ -51,6 +51,13 @@ Direct playback demo (requires `mpvnet` or `mpv` on PATH):
 python edgytts.py
 ```
 
+## Tests
+
+```bash
+pytest                      # full suite
+pytest -m "not network"     # offline only (what CI runs)
+```
+
 ## Notes
 
 - Default voice: `de-DE-KatjaNeural`. List all: `edge-tts --list-voices`.

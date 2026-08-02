@@ -15,7 +15,7 @@ class TTSRequest(BaseModel):
 async def stream_tts(text: str, voice: str, speed: float):
     # Die übergebene Voice wird direkt an edge-tts weitergegeben (ohne Mapper)
     # Optional: Formatierung der Geschwindigkeit für edge-tts (+0%, -10%, etc.)
-    rate_str = f"{int((speed - 1.0) * 100):+d}%"
+    rate_str = f"{round((speed - 1.0) * 100):+d}%"
     
     communicate = edge_tts.Communicate(text, voice, rate=rate_str)
     
