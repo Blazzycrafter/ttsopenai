@@ -94,7 +94,7 @@ Doku ist hier Foerderthema, nicht Beiwerk.
   bewusst so angelegt, nicht zufaellig.
 - `old_main.py` (60 LOC) mindert die Nettostatistik, ist aber untracked und
   thematisch vermutlich historisch — Aufräumen steht schon auf der TODO-Liste
-  (`_Stand.md` Punkt 7).
+  ([[AGENTS/_Stand]] Punkt 7).
 - `requirements.txt` als "Text only" ist erwartbares pygount-Verhalten, kein
   Datenfehler.
 

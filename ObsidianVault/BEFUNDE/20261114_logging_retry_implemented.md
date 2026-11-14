@@ -10,7 +10,7 @@ tags: [feature, logging, retry, request-id, prebuffer]
 
 ## Ausgangslage
 
-Geplant in `PROJEKT/20261114_logging_retry_feature.md`; Ziel war Request-
+Geplant in [[PROJEKT/20261114_logging_retry_feature]]; Ziel war Request-
 Logging, rote Fehlerausgabe und per-Chunk-Retry.
 
 ## Vorgehen
@@ -77,7 +77,7 @@ dem ersten Commit rot war) ist jetzt funktionsfaehig. Kern waechst von
 
 ## Konsequenz
 
-- pygount-Basis aktualisiert (siehe `_Stand.md`).
-- `PROJEKT/20261114_logging_retry_feature.md` als umgesetzt markieren.
+- pygount-Basis aktualisiert (siehe [[AGENTS/_Stand]]).
+- [[PROJEKT/20261114_logging_retry_feature]] als umgesetzt markieren.
 - Offener Punkt bleibt: `edgytts.py`-Duplikate und `audio_stream_engine()`
   sind weiter toter Code (TODO #3/#4).

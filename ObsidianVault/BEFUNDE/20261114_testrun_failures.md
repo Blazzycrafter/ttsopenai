@@ -35,7 +35,7 @@ eingeht. Der Code liefert nur `b'\xff\xfbREALAUDIO'` — also nichts vorne.
 Ursache: `prebuffer` wird in `stream_tts_parallel()` nie ausgewertet
 (`main.py:99-131`). Der Test beschreibt ein **nicht existierendes** Verhalten.
 
-→ Offene Entscheidung A/B in `PROJEKT/20261114_architecture_decisions.md`.
+→ Offene Entscheidung A/B in [[PROJEKT/20261114_architecture_decisions]].
 Sofort-Korrektur wäre: Parameter entweder implementieren oder entfernen.
 
 ### Fehler 2: `test_speech_streams_mp3` — Test vs. Default-Divergenz
@@ -48,7 +48,7 @@ Default ist aber `audio_format="ogg"` (`main.py:20`), also kommt
    dokumentiert aber das Opt-in-Verhalten).
 2. Default auf `mp3` ändern, dann stimmt auch die README wieder.
 
-→ Gleiche Entscheidung wie in `PROJEKT/20261114_architecture_decisions.md`
+→ Gleiche Entscheidung wie in [[PROJEKT/20261114_architecture_decisions]]
 (A).
 
 ## Bewertung
@@ -59,5 +59,5 @@ Refactoring klären.
 
 ## Konsequenz
 
-- `_Stand.md` TODO #1/#3 aktualisiert.
+- [[AGENTS/_Stand]] TODO #1/#3 aktualisiert.
 - Empfehlung liegt: `mp3` als Default + `prebuffer` implementieren ODER entfernen.

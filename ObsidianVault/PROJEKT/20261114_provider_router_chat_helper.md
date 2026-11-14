@@ -32,7 +32,7 @@ Drei Commits als Sicherheitsnetz (Push bleibt ausdruecklich weg):
 | main.py | `TTSRequest.model` Default | `"tts-1"` -> `"edgetts"` |
 | tests/test_tts.py | Parametrisierung `["tts-1","edgetts","TTS-1","EdgeTTS"]` | auf `edgetts`/`EdgeTTS` anpassen |
 | tests/test_tts.py | Array-Test `'["tts-1"]'` | gegen `["edgetts"]` tauschen |
-| Vault | `PROJEKT/20261114_model_config_parser.md`, `BEFUNDE/20261114_model_config_parser.md` | historische Notizen bleiben unangetastet (sie dokumentieren den Zustand VOR dieser Aenderung); neuer Befund ergaenzt |
+| Vault | [[PROJEKT/20261114_model_config_parser]], [[BEFUNDE/20261114_model_config_parser]] | historische Notizen bleiben unangetastet (sie dokumentieren den Zustand VOR dieser Aenderung); neuer Befund ergaenzt |
 
 Kein README-/AGENTS.md-Edit noetig — dort steht `tts-1` nicht. (Sollte aber
 im Abschluss-Befund vermerkt werden.)
@@ -140,6 +140,6 @@ Feature B:
 - Zwischen-Commit 2: `6a08c3d` Feature A Provider-Router
 - Abschluss-Commit 3: diese Datei
 
-Befunde: `BEFUNDE/20261114_provider_router.md`,
-`BEFUNDE/20261114_chat_helper.md`.
+Befunde: [[BEFUNDE/20261114_provider_router]],
+[[BEFUNDE/20261114_chat_helper]].
 Kernwachstum: 469 -> 758 Code-Zeilen (+289). Tests: 37 passed offline.

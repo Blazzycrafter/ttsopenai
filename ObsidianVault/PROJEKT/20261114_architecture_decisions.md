@@ -58,7 +58,7 @@ Empfehlung: Option 1 — geringste Änderung, kein Import-Zyklus-Risiko.
 
 ## Referenzen
 
-- `BEFUNDE/20261114_main_py_quality.md` — Befund
-- `AGENTS/_Stand.md` — Wissenstand
+- [[BEFUNDE/20261114_main_py_quality]] — Befund
+- [[AGENTS/_Stand]] — Wissenstand
 
 Stand: 2026-11-14

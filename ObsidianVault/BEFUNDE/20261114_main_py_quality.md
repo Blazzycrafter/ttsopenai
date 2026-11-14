@@ -51,8 +51,8 @@ Blocker, aber solide Aufräumarbeit für den nächsten Refactor.
 
 ## Konsequenz
 
-- `_Stand.md` aktualisiert.
-- `PROJEKT/20261114_architecture_decisions.md` enthält die Optionsliste für
+- [[AGENTS/_Stand]] aktualisiert.
+- [[PROJEKT/20261114_architecture_decisions]] enthält die Optionsliste für
   `audio_format`/Default und für `prebuffer`.
 - Bei Gelegenheit: `split_text_hierarchical` nach `ttslib.py` auslagern und
   von beiden Modulen importieren.

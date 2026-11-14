@@ -11,7 +11,7 @@ tags: [pygount, tooling, metriken]
 ## Zweck
 
 Zaehlung von LOC, Sprachverteilung und Code-/Kommentar-Anteilen. Im Projekt
-`Z:\py\ttsopenai` als Standard-Metrik etabliert (`AGENTS/_Stand.md`,
+`Z:\py\ttsopenai` als Standard-Metrik etabliert ([[AGENTS/_Stand]],
 Metriken-Basis).
 
 ## Aufruf (Standardlauf)
@@ -69,4 +69,4 @@ explizit benennt statt auf den Repo-weiten Scan zu vertrauen.
 ## Konsequenz
 
 - Jeder Metrik-Lauf im Projekt: Kern-Befehl aus Abschnitt "Aufruf" verwenden,
-  danach `_Stand.md` Metriken-Basis aktualisieren, falls sich die Zahl aendert.
+  danach [[AGENTS/_Stand]] Metriken-Basis aktualisieren, falls sich die Zahl aendert.

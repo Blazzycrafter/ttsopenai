@@ -10,7 +10,7 @@ tags: [feature, model-config, json-parser, http-exception, validierung]
 
 ## Ausgangslage
 
-Spezifikation in `PROJEKT/20261114_model_config_parser.md`. Ziel: `model`-
+Spezifikation in [[PROJEKT/20261114_model_config_parser]]. Ziel: `model`-
 Feld als String UND JSON-Konfigurations-Container nutzen, mit Validierung.
 
 ## Vorgehen
@@ -70,13 +70,13 @@ Wie spezifiziert umgesetzt. Zwei Beobachtungen:
    abortet der Test mit dem Fehler anstatt die Response zu pruefen. Ist
    im Test-Helfer dokumentiert.
 2. **`split_mode` ist Platzhalter** — wird nicht ausgewertet. Offen, siehe
-   `_Stand.md`.
+   [[AGENTS/_Stand]].
 3. **`audio_format`-Default:** Request-Default ist `mp3`, JSON-Override kann
    auf `ogg`/`wav` wechseln. Konsistent.
 
 ## Konsequenz
 
-- `_Stand.md` Metriken-Basis aktualisieren (354 -> 469).
-- `PROJEKT/20261114_model_config_parser.md` als umgesetzt markieren.
+- [[AGENTS/_Stand]] Metriken-Basis aktualisieren (354 -> 469).
+- [[PROJEKT/20261114_model_config_parser]] als umgesetzt markieren.
 - Offene Punkte: `split_mode`-Verdrahtung, `narrator_voice`-Alias-
   Dokumentation fuer SillyTavern.

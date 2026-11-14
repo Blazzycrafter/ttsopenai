@@ -90,19 +90,19 @@ def _error(msg: str) -> None:
    klappt".
 4. `pytest -m "not network"` (erwartet: 2 known failures bleiben, Neuer
    Test gruen).
-5. pygount-Kernlauf, `_Stand.md` aktualisieren.
+5. pygount-Kernlauf, [[AGENTS/_Stand]] aktualisieren.
 6. Commit (ohne Push).
 
 ## Referenzen
 
-- `BEFUNDE/20261114_main_py_quality.md` — Ausgangslage Worker
-- `BEFUNDE/20261114_testrun_failures.md` — bekannte 2 Failures
-- `PROJEKT/20261114_architecture_decisions.md` — audio_format/prebuffer-Entscheidungen
+- [[BEFUNDE/20261114_main_py_quality]] — Ausgangslage Worker
+- [[BEFUNDE/20261114_testrun_failures]] — bekannte 2 Failures
+- [[PROJEKT/20261114_architecture_decisions]] — audio_format/prebuffer-Entscheidungen
 
 Stand: 2026-11-14
 
 ## Status: UMGESETZT
 
-Umsetzungs-Befund: `BEFUNDE/20261114_logging_retry_implemented.md`.
+Umsetzungs-Befund: [[BEFUNDE/20261114_logging_retry_implemented]].
 Kernwachstum: 256 -> 354 Code-Zeilen (+98). Tests: 17 passed offline.
 Zusaetzlich wurde der tote `prebuffer`-Parameter implementiert (Bonus).

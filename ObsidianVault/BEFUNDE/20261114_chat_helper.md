@@ -10,7 +10,7 @@ tags: [feature-b, chat-helper, models-endpoint, sse-streaming]
 
 ## Ausgangslage
 
-Planung in `PROJEKT/20261114_provider_router_chat_helper.md`. Ziel: algorithmischer Helfer auf demselben Port 8001, mit Kontext-Ignorierung und SSE.
+Planung in [[PROJEKT/20261114_provider_router_chat_helper]]. Ziel: algorithmischer Helfer auf demselben Port 8001, mit Kontext-Ignorierung und SSE.
 
 ## Vorgehen
 
@@ -94,5 +94,5 @@ Feature B wie spezifiziert. Drei Punkte:
 ## Konsequenz
 
 - Abschluss-Commit 3 erstellt.
-- `_Stand.md` Metriken aktualisiert.
+- [[AGENTS/_Stand]] Metriken aktualisiert.
 - Weiter offen: `split_mode`-Verdrahtung, Provider cb/qwen/at.

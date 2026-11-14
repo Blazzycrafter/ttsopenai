@@ -34,14 +34,14 @@ inzwischen ein paralleles Worker-Modell (`max_workers`, Semaphor,
 `audio_buffer`, `asyncio.Condition`) und ein Transcoding zu OGG/WAV.
 
 **Test-Lauf 2026-11-14: 2 failed / 14 passed.** Details in
-`BEFUNDE/20261114_testrun_failures.md`:
+[[BEFUNDE/20261114_testrun_failures]]:
 - `test_prebuffer_flag_emits_silence_first` scheitert, weil `prebuffer`
   im Code nie ausgewertet wird (echter Defekt).
 - `test_speech_streams_mp3` scheitert, weil Default `audio_format="ogg"`
   ist, der Test aber `audio/mpeg` erwartet.
 
 → Follow-up: Entscheiden, ob `audio_format` Default `ogg` bleibt oder zurück auf
-`mp3`. Siehe `PROJEKT/20261114_architecture_decisions.md`.
+`mp3`. Siehe [[PROJEKT/20261114_architecture_decisions]].
 
 Weitere offene Punkte siehe unten.
 
@@ -55,7 +55,7 @@ Weitere offene Punkte siehe unten.
    entfernen.
 3. **Redundante Implementierung auflösen:** `split_text_hierarchical` existiert
    identisch in `main.py` und `edgytts.py`. → Befund liegt vor:
-   `BEFUNDE/20261114_main_py_quality.md`.
+   [[BEFUNDE/20261114_main_py_quality]].
 4. **Unbenutzter Code:** `audio_stream_engine()` in `edgytts.py` wird nirgends
    aufgerufen; `edgytts.py` selber ist keine Flask/FastAPI-App. Entscheiden:
    entfernen, dokumentieren oder verdrahten.
@@ -66,7 +66,7 @@ Weitere offene Punkte siehe unten.
    Drosselung im Code einfügen (Retry/Backoff).
 7. **`old_main.py`** entfernt (2026-11-14, nicht committed): war eine fruehere
    main.py-Version mit bereits implementiertem `prebuffer`. Inhalt und
-   Kontext dokumentiert in `BEFUNDE/20261114_commit_review.md`.
+   Kontext dokumentiert in [[BEFUNDE/20261114_commit_review]].
 
 ## Metriken-Basis (pygount, 2026-11-14, nach Feature B Chat-Helfer)
 
@@ -77,13 +77,32 @@ Weitere offene Punkte siehe unten.
 - Gesamt-Repo ohne .venv/.git: 519 Code-Zeilen / 376 Doku-Zeilen ueber 18
   Dateien — Python 316 Code, JSON 186, YAML 12, INI 5.
 - Vault (Markdown) = 197 Zeilen Doku.
-- Details: `BEFUNDE/20261114_pygount_loc.md` (Ausgangswert),
-  `BEFUNDE/20261114_logging_retry_implemented.md`,
-  `BEFUNDE/20261114_model_config_parser.md`,
-  `BEFUNDE/20261114_provider_router.md`,
-  `BEFUNDE/20261114_chat_helper.md`.
+- Details: [[BEFUNDE/20261114_pygount_loc]] (Ausgangswert),
+  [[BEFUNDE/20261114_logging_retry_implemented]],
+  [[BEFUNDE/20261114_model_config_parser]],
+  [[BEFUNDE/20261114_provider_router]],
+  [[BEFUNDE/20261114_chat_helper]].
 - Wiederholen bei jeder inhaltlichen Aenderung mit
   `--suffix=py main.py edgytts.py tests/test_tts.py`, um Wachstum zu messen.
+
+## Notiz-Register (alle Knoten im Graph)
+
+Damit der Obsidian-Graph keine verwaisten Knoten hat, sind hier alle Notizen
+ueber Wikilinks angebunden:
+
+- [[AGENTS/_Stand]] (diese Datei)
+- BEFUNDE: [[BEFUNDE/20261114_chat_helper]], [[BEFUNDE/20261114_commit_review]],
+  [[BEFUNDE/20261114_logging_retry_implemented]],
+  [[BEFUNDE/20261114_main_py_quality]],
+  [[BEFUNDE/20261114_model_config_parser]],
+  [[BEFUNDE/20261114_provider_router]],
+  [[BEFUNDE/20261114_pygount_loc]],
+  [[BEFUNDE/20261114_testrun_failures]]
+- PROJEKT: [[PROJEKT/20261114_architecture_decisions]],
+  [[PROJEKT/20261114_logging_retry_feature]],
+  [[PROJEKT/20261114_model_config_parser]],
+  [[PROJEKT/20261114_provider_router_chat_helper]]
+- WISSEN: [[WISSEN/pygount_tooling]], [[WISSEN/windows_port_cleanup]]
 
 ## Ordner-Struktur (kurz)
 

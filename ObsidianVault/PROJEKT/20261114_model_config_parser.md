@@ -93,6 +93,6 @@ Stand: 2026-11-14
 
 ## Status: UMGESETZT
 
-Umsetzungs-Befund: `BEFUNDE/20261114_model_config_parser.md`.
+Umsetzungs-Befund: [[BEFUNDE/20261114_model_config_parser]].
 Kernwachstum: 354 -> 469 Code-Zeilen (+115). Tests: 26 passed offline.
 Live-Check bestaetigt JSON-Override und beide 422-Pfade.

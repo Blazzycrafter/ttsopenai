@@ -48,7 +48,7 @@ ObsidianVault/
 ├── AGENTS/
 │   └── _Stand.md        ← LEITDATEI: letzter Wissenstand + Open TODOs
 ├── BEFUNDE/             ← konkrete Untersuchungsergebnisse, Fehler, Diagnosen
-│   └── YYYMMDD_thema.md ← ein Befund = eine Datei, Datum im Namen
+│   └── YYYYMMDD_thema.md ← ein Befund = eine Datei, Datum im Namen
 ├── WISSEN/              ← dauerhaftes Wissen: APIs, Formate, Verhaltensweisen
 └── PROJEKT/             ← Planung, Architektur-Entscheidungen, ROADMAP
 ```
@@ -57,6 +57,24 @@ Namen im Vault:
 - `YYYYMMDT_kurzer_titel.md` für Befunde (`BEFUNDE/`).
 - `_` Präfix = Index-/Leitdateien, sortieren nach oben.
 - Keine Leerzeichen, keine Umlaute, Bindestriche statt Unterstriche im Titel.
+
+### Wikilink-Regel (verbindlich)
+
+Verweise auf **andere Notizen im Vault** werden immer als echte Obsidian-
+Wikilinks ohne `.md`-Endung geschrieben:
+
+- Richtig: `[[BEFUNDE/20261114_model_config_parser]]`
+- Falsch: `` `BEFUNDE/20261114_model_config_parser.md` `` oder reiner Pfad.
+
+Gilt überall: in `_Stand.md`, unter `Referenzen`, im Fließtext und im
+`Status`-Abschnitt. Backticks sind dem Code vorbehalten, nicht Dateireferenzen.
+
+Jede neu angelegte Notiz in `BEFUNDE/`, `WISSEN/` oder `PROJEKT/` muss in
+`[[AGENTS/_Stand]]` per Wikilink verlinkt werden, damit der Obsidian-Graph
+keine verwaisten Knoten hat.
+
+Ausnahme: Dateien außerhalb des Vaults (`README.md`, `main.py`,
+`tests/test_tts.py`) bleiben in Backticks — sie gehören nicht in den Graph.
 
 ---
 

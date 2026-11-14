@@ -10,7 +10,7 @@ tags: [feature-a, provider-router, tts-1-entfernung, validierung]
 
 ## Ausgangslage
 
-Planung in `PROJEKT/20261114_provider_router_chat_helper.md`. Ziel: Router-
+Planung in [[PROJEKT/20261114_provider_router_chat_helper]]. Ziel: Router-
 Modus `all` mit Provider-Praefixen, `tts-1` komplett entfernen.
 
 ## Vorgehen

@@ -44,7 +44,7 @@ gegen Secrets gescannt.
 Enthaelt eine **fruehere Version von main.py**: split + prebuffer (implementiert!)
 + maximal 3 Felder. Keineffmpeg-Logik, keine Worker. Verdacht: Archivkopie aus
 dem Refactoring. Vor dem Einchecken entscheiden, ob sie als Referenz erhalten
-bleiben soll (siehe `_Stand.md` TODO #7).
+bleiben soll (siehe [[AGENTS/_Stand]] TODO #7).
 
 ### Secrets-Check
 
