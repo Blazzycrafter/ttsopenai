@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "WISSEN/pygount_tooling.md",
+                "file": "BEFUNDE/20261114_testrun_failures.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "pygount_tooling"
+              "title": "20261114_testrun_failures"
             }
           }
         ]
@@ -55,7 +55,7 @@
             "state": {
               "type": "search",
               "state": {
-                "query": "",
+                "query": "tag:#1/",
                 "matchingCase": false,
                 "explainSearch": false,
                 "collapseAll": false,
@@ -79,7 +79,8 @@
               "title": "Lesezeichen"
             }
           }
-        ]
+        ],
+        "currentTab": 1
       }
     ],
     "direction": "horizontal",
@@ -190,12 +191,15 @@
   },
   "active": "eb096a5ec42244ea",
   "lastOpenFiles": [
+    "BEFUNDE/20261114_logging_retry_implemented.md",
+    "PROJEKT/20261114_logging_retry_feature.md",
+    "AGENTS/_Stand.md",
+    "2026-11-14.md",
     "BEFUNDE/20261114_commit_review.md",
+    "WISSEN/pygount_tooling.md",
     "BEFUNDE/20261114_main_py_quality.md",
     "BEFUNDE/20261114_pygount_loc.md",
     "BEFUNDE/20261114_testrun_failures.md",
-    "WISSEN/pygount_tooling.md",
-    "AGENTS/_Stand.md",
     "PROJEKT/20261114_architecture_decisions.md",
     "Willkommen.md"
   ]

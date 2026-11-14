@@ -1,4 +1,6 @@
 """Tests for the text splitter and the OpenAI-compatible speech endpoint."""
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -116,3 +118,109 @@ def test_prebuffer_flag_emits_silence_first(monkeypatch, client):
     assert r.status_code == 200
     assert r.content.startswith(MP3_SILENCE_FRAME)
     assert b"REALAUDIO" in r.content
+
+
+# --- retry logic ----------------------------------------------------------
+def test_worker_retries_after_chunk_error(monkeypatch):
+    """Ein Chunk-Fehler im ersten Versuch wird erneut versucht und klappt dann.
+
+    Simuliert: edge-tts wirft beim ersten Aufruf, beim zweiten liefert es
+    Audio. Der Worker soll genau zwei Versuche brauchen und am Ende die
+    Audio-Daten ausliefern — ohne den Stream abzubrechen.
+    """
+    import main as main_module
+
+    calls = {"count": 0}
+
+    class FlakyCommunicate:
+        def __init__(self, text, voice, rate=None):
+            calls["count"] += 1
+            self.should_fail = calls["count"] == 1
+
+        async def stream(self):
+            if self.should_fail:
+                raise RuntimeError("simulierter edge-tts Fehler (401)")
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    monkeypatch.setattr(main_module.edge_tts, "Communicate", FlakyCommunicate)
+
+    # asyncio.sleep abfangen, damit der Test nicht echte 0.5s wartet
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(main_module.asyncio, "sleep", fake_sleep)
+
+    buffer = {}
+    cond = asyncio.Condition()
+
+    async def run():
+        await main_module.process_chunk_worker(
+            index=0,
+            chunk="Test chunk",
+            voice="de-DE-KatjaNeural",
+            rate_str="+0%",
+            target_format="mp3",
+            request_id="test1234",
+            audio_buffer=buffer,
+            buffer_cond=cond,
+        )
+        return dict(buffer)
+
+    result = asyncio.run(run())
+
+    assert calls["count"] == 2, f"erwartet 2 Versuche, war {calls['count']}"
+    assert sleeps == [0.5], f"erwartet Backoff 0.5s, war {sleeps}"
+    assert result[0] == MP3_SILENCE_FRAME
+
+
+def test_worker_raises_after_all_retries_exhausted(monkeypatch):
+    """Nach MAX_RETRIES Fehlversuchen wirft der Worker die Exception weiter.
+
+    Stellt sicher, dass ein permanenter edge-tts-Fehler nicht stillschweigend
+    als Leere durchgereicht wird.
+    """
+    import main as main_module
+
+    calls = {"count": 0}
+
+    class AlwaysFailingCommunicate:
+        def __init__(self, text, voice, rate=None):
+            calls["count"] += 1
+
+        async def stream(self):
+            if True:
+                raise RuntimeError("permanenter Fehler")
+            yield  # macht stream() zum Async-Generator
+
+    monkeypatch.setattr(main_module.edge_tts, "Communicate", AlwaysFailingCommunicate)
+
+    sleeps = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(main_module.asyncio, "sleep", fake_sleep)
+
+    buffer = {}
+    cond = asyncio.Condition()
+
+    async def run():
+        await main_module.process_chunk_worker(
+            index=0,
+            chunk="Test chunk",
+            voice="de-DE-KatjaNeural",
+            rate_str="+0%",
+            target_format="mp3",
+            request_id="test1234",
+            audio_buffer=buffer,
+            buffer_cond=cond,
+        )
+
+    with pytest.raises(RuntimeError, match="permanenter Fehler"):
+        asyncio.run(run())
+
+    assert calls["count"] == main_module.MAX_RETRIES
+    # Backoff laeuft NUR zwischen den Versuchen, nicht nach dem letzten
+    assert sleeps == list(main_module.BACKOFF_SECONDS[:-1])

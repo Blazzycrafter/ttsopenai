@@ -1,12 +1,35 @@
 import asyncio
 import re
 import subprocess
+import uuid
+from datetime import datetime
+
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import edge_tts
 
 app = FastAPI()
+
+# --- Logging-Konstanten -----------------------------------------------------
+RED = "\033[91m"
+RESET = "\033[0m"
+MAX_RETRIES = 3
+BACKOFF_SECONDS = (0.5, 1.0, 2.0)
+
+
+def _ts() -> str:
+    """Zeitstempel im Format YYYY-MM-DD HH:MM:SS.mmm."""
+    now = datetime.now()
+    return now.strftime("%Y-%m-%d %H:%M:%S.") + f"{now.microsecond // 1000:03d}"
+
+
+def _log(msg: str) -> None:
+    print(f"{_ts()} {msg}", flush=True)
+
+
+def _error(msg: str) -> None:
+    print(f"{RED}{_ts()} {msg}{RESET}", flush=True)
 
 
 class TTSRequest(BaseModel):
@@ -17,7 +40,7 @@ class TTSRequest(BaseModel):
     prebuffer: bool = False
     max_chars: int = 300
     max_workers: int = 10
-    audio_format: str = "ogg"  # "ogg", "wav" oder "mp3"
+    audio_format: str = "mp3"  # "ogg", "wav" oder "mp3"
 
 
 # --- 1. HIERARCHICAL SPLIT --------------------------------------------------
@@ -43,15 +66,14 @@ def split_text_hierarchical(text: str, max_chars: int = 300) -> list[str]:
 
 # --- 2. TRANSKODIERUNG (MP3 -> OGG / WAV via FFmpeg) -------------------------
 def convert_audio_chunk(mp3_bytes: bytes, target_format: str) -> bytes:
-    """Konvertiert die von Edge-TTS gelieferten MP3-Bytes on-the-fly 
+    """Konvertiert die von Edge-TTS gelieferten MP3-Bytes on-the-fly
     in OGG (Opus) oder WAV, falls gewünscht."""
     if not mp3_bytes:
         return b""
-    
+
     if target_format == "mp3":
         return mp3_bytes
 
-    # FFmpeg-Prozess im Hintergrund füttern
     format_params = {
         "ogg": ["-f", "mp3", "-i", "pipe:0", "-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1"],
         "wav": ["-f", "mp3", "-i", "pipe:0", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]
@@ -70,38 +92,56 @@ def convert_audio_chunk(mp3_bytes: bytes, target_format: str) -> bytes:
         stdout_data, _ = process.communicate(input=mp3_bytes)
         return stdout_data if stdout_data else mp3_bytes
     except Exception as e:
-        print(f"FFmpeg Transcoding Fehler: {e}")
+        _error(f"FFmpeg Transcoding Fehler: {e}")
         return mp3_bytes
 
 
 # --- 3. PARALLEL OUT-OF-ORDER GENERATOR & BUFFER ----------------------------
-async def process_chunk_worker(index: int, chunk: str, voice: str, rate_str: str, target_format: str, audio_buffer: dict, buffer_cond: asyncio.Condition):
-    try:
-        communicate = edge_tts.Communicate(chunk, voice, rate=rate_str)
-        chunk_mp3 = bytearray()
-        async for piece in communicate.stream():
-            if piece["type"] == "audio":
-                chunk_mp3.extend(piece["data"])
-        
-        # In das gewünschte Zielformat transkodieren (kann asynchron oder im Threadpool laufen)
-        audio_data = await asyncio.to_thread(convert_audio_chunk, bytes(chunk_mp3), target_format)
+async def process_chunk_worker(index: int, chunk: str, voice: str, rate_str: str,
+                               target_format: str, request_id: str,
+                               audio_buffer: dict, buffer_cond: asyncio.Condition):
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            communicate = edge_tts.Communicate(chunk, voice, rate=rate_str)
+            chunk_mp3 = bytearray()
+            async for piece in communicate.stream():
+                if piece["type"] == "audio":
+                    chunk_mp3.extend(piece["data"])
 
-        async with buffer_cond:
-            audio_buffer[index] = audio_data
-            buffer_cond.notify_all()
-    except Exception as e:
-        print(f"Fehler bei Chunk {index}: {e}")
-        async with buffer_cond:
-            audio_buffer[index] = b""
-            buffer_cond.notify_all()
+            audio_data = await asyncio.to_thread(convert_audio_chunk, bytes(chunk_mp3), target_format)
+
+            async with buffer_cond:
+                audio_buffer[index] = audio_data
+                buffer_cond.notify_all()
+            return
+        except Exception as e:
+            msg = f"[{request_id}] Chunk {index} Versuch {attempt}/{MAX_RETRIES}: {e}"
+            if attempt < MAX_RETRIES:
+                wait = BACKOFF_SECONDS[attempt - 1]
+                _error(f"{msg} — Retry in {wait:.1f}s")
+                await asyncio.sleep(wait)
+            else:
+                _error(f"{msg} — endgültig fehlgeschlagen")
+                raise
 
 
-async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bool, max_chars: int, max_workers: int, audio_format: str):
+async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bool,
+                              max_chars: int, max_workers: int, audio_format: str,
+                              request_id: str):
     rate_str = f"{round((speed - 1.0) * 100):+d}%"
+
+    # Optionaler Stille-Puffer vor dem ersten echten Chunk: der Player kann
+    # so sein Audio-Geraet oeffnen, bevor TTS-Daten eintreffen (Anti-Dropout).
+    if prebuffer:
+        from edgytts import MP3_SILENCE_FRAME
+
+        for _ in range(12):
+            yield MP3_SILENCE_FRAME
+            await asyncio.sleep(0.02)
 
     chunks = split_text_hierarchical(text, max_chars)
     total_chunks = len(chunks)
-    
+
     if total_chunks == 0:
         return
 
@@ -111,7 +151,8 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
 
     async def bounded_worker(idx, ch):
         async with semaphore:
-            await process_chunk_worker(idx, ch, voice, rate_str, audio_format, audio_buffer, buffer_cond)
+            await process_chunk_worker(idx, ch, voice, rate_str, audio_format,
+                                       request_id, audio_buffer, buffer_cond)
 
     worker_tasks = [
         asyncio.create_task(bounded_worker(i, chunk))
@@ -133,7 +174,11 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
 
 @app.post("/v1/audio/speech")
 async def generate_speech(request: TTSRequest):
-    # Dynamischer Media-Type je nach Format
+    request_id = uuid.uuid4().hex[:8]
+
+    _log(f"[{request_id}] POST /v1/audio/speech voice={request.voice} "
+         f"format={request.audio_format} input={request.input!r}")
+
     media_types = {
         "ogg": "audio/ogg",
         "wav": "audio/wav",
@@ -150,6 +195,7 @@ async def generate_speech(request: TTSRequest):
             request.max_chars,
             request.max_workers,
             request.audio_format,
+            request_id,
         ),
         media_type=m_type,
     )

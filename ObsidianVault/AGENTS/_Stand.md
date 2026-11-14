@@ -68,16 +68,16 @@ Weitere offene Punkte siehe unten.
    main.py-Version mit bereits implementiertem `prebuffer`. Inhalt und
    Kontext dokumentiert in `BEFUNDE/20261114_commit_review.md`.
 
-## Metriken-Basis (pygount, 2026-11-14)
+## Metriken-Basis (pygount, 2026-11-14, nach Logging/Retry-Feature)
 
-- Kern (main.py + edgytts.py + tests/test_tts.py): **256 Python-Code-Zeilen**,
-  449 lineCount gesamt, davon 33 doc / 105 empty. Dateizahl 3.
-  (Summary: `totalSourceCount=311`, `totalStringCount=55`.)
+- Kern (main.py + edgytts.py + tests/test_tts.py): **354 Python-Code-Zeilen**
+  (+98 gegenueber Stand vor dem Feature), 48 doc / 146 empty. Dateizahl 3.
+  (`totalSourceCount=409`, `totalStringCount=55`.)
 - Gesamt-Repo ohne .venv/.git: 519 Code-Zeilen / 376 Doku-Zeilen ueber 18
   Dateien — Python 316 Code, JSON 186, YAML 12, INI 5.
 - Vault (Markdown) = 197 Zeilen Doku.
-- Details: `BEFUNDE/20261114_pygount_loc.md`, Tool-Wissen:
-  `WISSEN/pygount_tooling.md`.
+- Details: `BEFUNDE/20261114_pygount_loc.md` (Ausgangswert),
+  `BEFUNDE/20261114_logging_retry_implemented.md` (nach Feature).
 - Wiederholen bei jeder inhaltlichen Aenderung mit
   `--suffix=py main.py edgytts.py tests/test_tts.py`, um Wachstum zu messen.
 
