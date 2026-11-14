@@ -69,8 +69,31 @@ laufenden Server getestet:
 ```
 
 Achtung: Der Chatterbox-Server laeuft hier auf **Port 8004** (nicht 8000).
-`CB_BASE_URL` per Umgebungsvariable setzen:
-`export CB_BASE_URL=http://127.0.0.1:8004`.
+Der Default `CB_BASE_URL` in main.py ist auf `http://127.0.0.1:8004`
+gesetzt; bei Bedarf per Umgebungsvariable ueberschreiben.
+
+### Voice-Validierung im Preflight
+
+`_check_chatterbox_available()` holt die Stimmenliste und prueft, ob die
+angeforderte Stimme existiert. Fehlt sie, kommt ein sauberer HTTP 404 mit
+den verfuegbaren Namen statt eines abgebrochenen Streams:
+
+```
+cb:default_sample.wav -> 404 {"detail":"Stimme 'default_sample.wav' nicht auf
+  dem Chatterbox-Server (verfuegbar: Abigail.wav, Adrian.wav, ...)"}
+```
+
+Wichtig: `default_sample.wav` existiert auf diesem Server NICHT. Echte
+Stimmen sind z.B. `Abigail.wav`, `Adrian.wav`, `Alexander.wav`.
+
+### Live-Verifikation (final)
+
+```
+cb:Abigail.wav          -> HTTP 200, 21069 bytes MP3
+cb + split_mode=none    -> HTTP 200, 7341 bytes
+edgetts                 -> HTTP 200 (keine Regression)
+Chatterbox weg          -> HTTP 503 "nicht erreichbar"
+```
 
 Voices-Liste liefert reine Strings (`Abigail.wav`), keine Objekte — der
 Parser in `_list_provider_voices()` behandelt beide Formate.

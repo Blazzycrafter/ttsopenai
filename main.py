@@ -40,7 +40,7 @@ CHAT_MODEL_IDS = ["edgetts", "all"]
 # Chatterbox-TTS-Server (https://github.com/devnen/Chatterbox-TTS-Server)
 # Standard: Port 8000, /v1/audio/speech, voice = Dateiname unter voices/
 # ----------------------------------------------------------------------------
-CB_BASE_URL = os.environ.get("CB_BASE_URL", "http://127.0.0.1:8000")
+CB_BASE_URL = os.environ.get("CB_BASE_URL", "http://127.0.0.1:8004")
 CB_DEFAULT_VOICE = os.environ.get("CB_DEFAULT_VOICE", "default_sample.wav")
 CB_TIMEOUT = float(os.environ.get("CB_TIMEOUT", "60"))
 
@@ -383,30 +383,51 @@ async def _call_chatterbox(text: str, voice_id: str, response_format: str,
     return r.content
 
 
-async def _check_chatterbox_available(request_id: str) -> None:
-    """Preflight: prueft, ob der Chatterbox-Server erreichbar ist.
+async def _check_chatterbox_available(request_id: str, voice_id: str | None = None) -> None:
+    """Preflight: Server erreichbar + (optional) Stimme vorhanden.
 
     Wird VOR dem StreamingResponse-Aufruf ausgeführt, damit ein klarer
-    HTTP-Fehler (503) statt eines abgebrochenen Streams geliefert wird.
+    HTTP-Fehler (503/404) statt eines abgebrochenen Streams geliefert wird.
+    Kriterium fuer die Erreichbarkeit ist eine erfolgreiche Verbindung —
+    der HTTP-Status einzelner Hilfs-Endpoints darf variieren.
     """
     import httpx
 
-    url = f"{CB_BASE_URL.rstrip('/')}/v1/audio/voices"
+    base = CB_BASE_URL.rstrip("/")
+
+    # 1) Stimmenliste: prueft gleichzeitig Erreichbarkeit UND Voice-Existenz
     try:
         async with httpx.AsyncClient(timeout=min(CB_TIMEOUT, 10.0)) as client:
-            r = await client.get(url)
-        if r.status_code != 200:
-            detail = (f"chatterbox HTTP {r.status_code} bei Erreichbarkeits-"
-                      f"pruefung ({url})")
-            _error(f"[{request_id}] {detail}")
-            raise HTTPException(status_code=503, detail=detail)
-    except HTTPException:
-        raise
+            r = await client.get(f"{base}/v1/audio/voices")
     except Exception as e:
         detail = (f"Chatterbox-Server unter {CB_BASE_URL} nicht erreichbar: "
                   f"{e}. Server gestartet?")
         _error(f"[{request_id}] {detail}")
         raise HTTPException(status_code=503, detail=detail)
+
+    if r.status_code != 200:
+        detail = (f"Chatterbox-Server antwortete HTTP {r.status_code} auf "
+                  f"{base}/v1/audio/voices")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=503, detail=detail)
+
+    if voice_id is not None:
+        try:
+            data = r.json()
+            voices = data.get("voices") or data.get("data") or []
+            names = [v if isinstance(v, str) else (v.get("id") or v.get("name"))
+                     for v in voices]
+            wanted = voice_id or CB_DEFAULT_VOICE
+            if wanted not in names:
+                detail = (f"Stimme {wanted!r} nicht auf dem Chatterbox-Server "
+                          f"(verfuegbar: {', '.join(str(n) for n in names[:10])}...)")
+                _error(f"[{request_id}] {detail}")
+                raise HTTPException(status_code=404, detail=detail)
+        except HTTPException:
+            raise
+        except Exception as e:
+            # Bei unklarformatierter Liste lieber durchlassen als blockieren
+            _log(f"[{request_id}] chatterbox: voices-Liste nicht auswertbar: {e}")
 
 
 async def stream_tts_chatterbox(text: str, voice_id: str, speed: float,
@@ -530,7 +551,7 @@ async def generate_speech(request: TTSRequest):
         _log(f"[{request_id}] Modus: chatterbox -> {CB_BASE_URL}")
         # Preflight vor dem Streaming, damit ein klarer Fehler statt
         # abgebrochenem Body geliefert wird.
-        await _check_chatterbox_available(request_id)
+        await _check_chatterbox_available(request_id, voice_id)
         stream = stream_tts_chatterbox(
             request.input,
             voice_id,
