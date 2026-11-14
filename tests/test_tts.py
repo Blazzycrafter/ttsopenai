@@ -482,3 +482,80 @@ def test_chat_sse_streaming(client):
     first = json.loads(chunks[0][len("data: "):])
     assert first["object"] == "chat.completion.chunk"
     assert first["choices"][0]["delta"]["content"]
+
+
+# --- sequential split_mode (alte Async-Logik) ----------------------------
+def test_sequential_mode_streams_chunks_in_order(monkeypatch):
+    """split_mode=sequential: Chunks werden strikt nacheinander ausgeliefert."""
+    import main as m
+
+    order = []
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate=None):
+            self.tag = text
+
+        async def stream(self):
+            order.append(self.tag)
+            yield {"type": "audio", "data": self.tag.encode()}
+
+    monkeypatch.setattr(m.edge_tts, "Communicate", FakeCommunicate)
+
+    long_text = ("Erster Satz hier. Zweiter Satz auch! Und eine Frage? Ja. "
+                 "Noch ein vierter Satz zum pruefen.")
+    chunks = asyncio.run(_collect(m.stream_tts_sequential(
+        long_text, "de-DE-KatjaNeural", 1.0, False, 40, "mp3", "seq-test")))
+
+    # genauso viele Yields wie Chunks, in Reihenfolge
+    assert len(chunks) == len(m.split_text_hierarchical(long_text, 40))
+    assert b"".join(chunks).decode().startswith("Erster Satz")
+    assert order == m.split_text_hierarchical(long_text, 40)
+
+
+async def _collect(gen):
+    out = []
+    async for piece in gen:
+        out.append(piece)
+    return out
+
+
+def test_sequential_mode_retries_on_error(monkeypatch):
+    """Auch im sequentiellen Modus gilt die Retry-Logik mit Backoff."""
+    import main as m
+
+    calls = {"count": 0}
+
+    class Flaky:
+        def __init__(self, text, voice, rate=None):
+            pass
+
+        async def stream(self):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise RuntimeError("fail einmal")
+            yield {"type": "audio", "data": b"\xff\xfbOK"}
+
+    monkeypatch.setattr(m.edge_tts, "Communicate", Flaky)
+
+    sleeps = []
+
+    async def fake_sleep(s):
+        sleeps.append(s)
+
+    monkeypatch.setattr(m.asyncio, "sleep", fake_sleep)
+
+    chunks = asyncio.run(_collect(m.stream_tts_sequential(
+        "Ein einzelner Satz.", "v", 1.0, False, 300, "mp3", "retry-seq")))
+    assert calls["count"] == 2
+    assert sleeps == [0.5]
+    assert chunks == [b"\xff\xfbOK"]
+
+
+def test_split_mode_invalid_returns_422():
+    """Unbekannter split_mode -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech",
+                   json={"input": "hi",
+                         "model": '{"model":"edgetts","split_mode":"parallelx"}'})
+    assert r.status_code == 422
+    assert "split_mode" in r.json()["detail"]

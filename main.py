@@ -292,6 +292,51 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
     await asyncio.gather(*worker_tasks, return_exceptions=True)
 
 
+async def stream_tts_sequential(text: str, voice: str, speed: float, prebuffer: bool,
+                                max_chars: int, audio_format: str, request_id: str):
+    """Sequentielle Variante (urspruengliche Logik aus der alten main.py).
+
+    Abarbeitung strikt chunk fuer chunk: erst wenn Chunk N komplett fertig
+    ist, beginnt N+1. Dafuer mit allen aktuellen Features ausgestattet:
+    Zeitstempel-/Request-ID-Logging, rotes Fehlerlogging, Retry mit Backoff
+    und optionalem Silence-Prebuffer.
+    """
+    from edgytts import MP3_SILENCE_FRAME
+
+    rate_str = f"{round((speed - 1.0) * 100):+d}%"
+
+    if prebuffer:
+        for _ in range(12):
+            yield MP3_SILENCE_FRAME
+            await asyncio.sleep(0.02)
+
+    chunks = split_text_hierarchical(text, max_chars)
+    total = len(chunks)
+    for idx, chunk in enumerate(chunks):
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                communicate = edge_tts.Communicate(chunk, voice, rate=rate_str)
+                chunk_mp3 = bytearray()
+                async for piece in communicate.stream():
+                    if piece["type"] == "audio":
+                        chunk_mp3.extend(piece["data"])
+                audio_data = await asyncio.to_thread(
+                    convert_audio_chunk, bytes(chunk_mp3), audio_format)
+                if audio_data:
+                    yield audio_data
+                break
+            except Exception as e:
+                msg = (f"[{request_id}] Chunk {idx} Versuch "
+                       f"{attempt}/{MAX_RETRIES}: {e}")
+                if attempt < MAX_RETRIES:
+                    wait = BACKOFF_SECONDS[attempt - 1]
+                    _error(f"{msg} — Retry in {wait:.1f}s")
+                    await asyncio.sleep(wait)
+                else:
+                    _error(f"{msg} — endgültig fehlgeschlagen")
+                    raise
+
+
 @app.post("/v1/audio/speech")
 async def generate_speech(request: TTSRequest):
     request_id = uuid.uuid4().hex[:8]
@@ -318,8 +363,26 @@ async def generate_speech(request: TTSRequest):
     }
     m_type = media_types.get(config["audio_format"], "audio/ogg")
 
-    return StreamingResponse(
-        stream_tts_parallel(
+    split_mode = str(config.get("split_mode", "parallel")).strip().lower()
+    if split_mode not in ("parallel", "sequential"):
+        detail = (f"model.split_mode: ungueltig {split_mode!r} "
+                  f"(zulaessig: parallel, sequential)")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=422, detail=detail)
+
+    if split_mode == "sequential":
+        _log(f"[{request_id}] Modus: sequential (alt)")
+        stream = stream_tts_sequential(
+            request.input,
+            config["voice"],
+            request.speed,
+            request.prebuffer,
+            request.max_chars,
+            config["audio_format"],
+            request_id,
+        )
+    else:
+        stream = stream_tts_parallel(
             request.input,
             config["voice"],
             request.speed,
@@ -328,9 +391,9 @@ async def generate_speech(request: TTSRequest):
             config["max_workers"],
             config["audio_format"],
             request_id,
-        ),
-        media_type=m_type,
-    )
+        )
+
+    return StreamingResponse(stream, media_type=m_type)
 
 
 # --- 4. OPENAI-KOMPATIBLER CHAT-HELFER --------------------------------------
@@ -478,6 +541,7 @@ def _kv_to_json(pairs: dict, request_id: str) -> tuple[int, str, dict | None]:
     if sm:
         out["split_mode"] = sm
 
+    # split_mode wird im TTS-Endpoint validiert (parallel|sequential)
     return (200, json.dumps(out, ensure_ascii=False), out)
 
 

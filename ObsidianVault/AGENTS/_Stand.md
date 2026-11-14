@@ -68,12 +68,12 @@ Weitere offene Punkte siehe unten.
    main.py-Version mit bereits implementiertem `prebuffer`. Inhalt und
    Kontext dokumentiert in [[BEFUNDE/20261114_commit_review]].
 
-## Metriken-Basis (pygount, 2026-11-14, nach Feature B Chat-Helfer)
+## Metriken-Basis (pygount, 2026-11-14, nach Async-Restaurierung)
 
-- Kern (main.py + edgytts.py + tests/test_tts.py): **758 Python-Code-Zeilen**
-  (+231 gegenueber Feature-A-Stand), 119 doc / 276 empty. Dateizahl 3.
-  (`totalSourceCount=852`, `totalStringCount=94`.)
-- main.py: 382 code, tests/test_tts.py: 303 code, edgytts.py: 73 code.
+- Kern (main.py + edgytts.py + tests/test_tts.py): **853 Python-Code-Zeilen**
+  (+95 gegenueber Chat-Helfer-Stand), 132 doc / 306 empty. Dateizahl 3.
+  (`totalSourceCount=950`, `totalStringCount=97`.)
+- main.py: 430 code, tests/test_tts.py: 350 code, edgytts.py: 73 code.
 - Gesamt-Repo ohne .venv/.git: 519 Code-Zeilen / 376 Doku-Zeilen ueber 18
   Dateien — Python 316 Code, JSON 186, YAML 12, INI 5.
 - Vault (Markdown) = 197 Zeilen Doku.
@@ -81,7 +81,8 @@ Weitere offene Punkte siehe unten.
   [[BEFUNDE/20261114_logging_retry_implemented]],
   [[BEFUNDE/20261114_model_config_parser]],
   [[BEFUNDE/20261114_provider_router]],
-  [[BEFUNDE/20261114_chat_helper]].
+  [[BEFUNDE/20261114_chat_helper]],
+  [[BEFUNDE/20261114_async_restored]].
 - Wiederholen bei jeder inhaltlichen Aenderung mit
   `--suffix=py main.py edgytts.py tests/test_tts.py`, um Wachstum zu messen.
 
@@ -97,11 +98,13 @@ ueber Wikilinks angebunden:
   [[BEFUNDE/20261114_model_config_parser]],
   [[BEFUNDE/20261114_provider_router]],
   [[BEFUNDE/20261114_pygount_loc]],
-  [[BEFUNDE/20261114_testrun_failures]]
+  [[BEFUNDE/20261114_testrun_failures]],
+  [[BEFUNDE/20261114_async_restored]]
 - PROJEKT: [[PROJEKT/20261114_architecture_decisions]],
   [[PROJEKT/20261114_logging_retry_feature]],
   [[PROJEKT/20261114_model_config_parser]],
-  [[PROJEKT/20261114_provider_router_chat_helper]]
+  [[PROJEKT/20261114_provider_router_chat_helper]],
+  [[PROJEKT/20261114_async_restore_plan]]
 - WISSEN: [[WISSEN/pygount_tooling]], [[WISSEN/windows_port_cleanup]]
 
 ## Ordner-Struktur (kurz)

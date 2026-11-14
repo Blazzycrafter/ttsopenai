@@ -91,7 +91,7 @@ Damit haben wir:
 
 ## Umsetzungsreihenfolge
 
-1. [[BEFUNDE/20261114_old_main_reconstruction]]: Rekonstruktion der alten
+1. [[BEFUNDE/20261114_async_restored]]: Rekonstruktion der alten
    Funktion als `stream_tts_sequential()` (inkl. Retry + Logging).
 2. `main.py`: `split_mode` aus Config auswerten, Modus waehlen.
 3. Tests: sequentieller Modus (Chunk-Reihenfolge, Fehler-Retry),
