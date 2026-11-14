@@ -474,15 +474,15 @@ def test_chat_voices_provider_mocked(monkeypatch):
 
     monkeypatch.setattr(m.edge_tts, "list_voices", fake_list_voices)
 
-    r = m._handle_chat_text("voices:edgetts de-DE", "t-voices")
+    r = asyncio.run(m._handle_chat_text("voices:edgetts de-DE", "t-voices"))
     assert "de-DE-KatjaNeural" in r
     assert "de-DE-ConradNeural" in r
     assert "en-US-AriaNeural" not in r          # gefiltert
     assert "etts:de-DE-KatjaNeural" in r         # Praefix-Liste
     assert "Kommagetrennt" in r
 
-    # unbekannter Provider -> klare Statusmeldung
-    r2 = m._handle_chat_text("voices:chatterbox", "t-unknown")
+    # qwen = unbekannter Provider -> klare Statusmeldung
+    r2 = asyncio.run(m._handle_chat_text("voices:qwen", "t-qwen"))
     assert "nicht" in r2.lower()
 
 

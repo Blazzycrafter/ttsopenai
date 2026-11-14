@@ -600,11 +600,15 @@ async def _list_provider_voices(provider: str, flt: str = "") -> dict:
                                f"{r.status_code} auf {url}"),
                 }
             data = r.json()
-            # /v1/audio/voices ist OpenAI-kompatibel: Liste von Objekten mit id/name
+            # /v1/audio/voices kann Strings oder Objekte liefern
+            raw_items = data.get("voices") or data.get("data") or []
             items = []
-            for entry in (data.get("voices") or data.get("data") or []):
-                vid = (entry.get("id") or entry.get("name")
-                       or entry.get("voice_id") or "")
+            for entry in raw_items:
+                if isinstance(entry, str):
+                    vid = entry
+                else:
+                    vid = (entry.get("id") or entry.get("name")
+                           or entry.get("voice_id") or "")
                 if not vid:
                     continue
                 if flt and flt.lower() not in str(vid).lower():
@@ -718,8 +722,11 @@ def _kv_to_json(pairs: dict, request_id: str) -> tuple[int, str, dict | None]:
     return (200, json.dumps(out, ensure_ascii=False), out)
 
 
-def _handle_chat_text(text: str, request_id: str) -> str:
-    """Fuehrt den letzten User-Text als Befehl aus, gibt Antworttext zurueck."""
+async def _handle_chat_text(text: str, request_id: str) -> str:
+    """Fuehrt den letzten User-Text als Befehl aus, gibt Antworttext zurueck.
+
+    async, weil _list_provider_voices() (httpx/edge_tts) ebenfalls async ist.
+    """
     t = (text or "").strip()
 
     if not t:
@@ -735,7 +742,7 @@ def _handle_chat_text(text: str, request_id: str) -> str:
         flt = parts[1] if len(parts) > 1 else ""
         if not provider:
             return "Syntax: voices:<provider> [filter] — z.B. voices:edgetts de-DE"
-        info = asyncio.run(_list_provider_voices(provider, flt))
+        info = await _list_provider_voices(provider, flt)
         if info["status"] != "ok":
             return info["detail"]
         lines = [f"{info['count']} Stimmen bei Provider {provider!r}:"]
@@ -745,7 +752,7 @@ def _handle_chat_text(text: str, request_id: str) -> str:
         lines.append("Kommagetrennt (Direktmodus):")
         lines.append(info["comma_list"])
         lines.append("")
-        lines.append("Kommagetrennt (mit etts:-Praefix fuer model=all):")
+        lines.append("Kommagetrennt (mit cb:-Praefix fuer model=all):")
         lines.append(info["comma_list_prefixed"])
         return "\n".join(lines)
 
@@ -801,7 +808,7 @@ async def chat_completions(request: ChatRequest):
          f"stream={request.stream} messages={len(request.messages)}")
 
     text = _last_user_message(request.messages)
-    content = _handle_chat_text(text, request_id)
+    content = await _handle_chat_text(text, request_id)
 
     if request.stream:
         async def sse_gen():

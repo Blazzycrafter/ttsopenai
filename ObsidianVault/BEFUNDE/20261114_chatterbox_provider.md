@@ -57,14 +57,23 @@ pro Aufruf durch.
 | `cb:` ohne Dateiname | 422 (leerer voice_id) |
 | `cb:` mit unbekanntem Provider | 422 (unbekanntes Praefix) |
 
-### Live-Verifikation
+### Live-Verifikation (echter Server auf Port 8004)
+
+Nach Installation des Chatterbox-Servers wurde der Router gegen den
+laufenden Server getestet:
 
 ```
-[cb:default_sample.wav, Server weg] -> HTTP 503 mit klarer Meldung
-[edgetts normal]                     -> HTTP 200 (keine Regression)
+[cb:Abigail.wav] -> HTTP 200, 18189 bytes MP3 (End-to-End ueber den Router)
+[voices:cb Ab]   -> 2 Stimmen (Abigail.wav, Gabriel.wav), kommagetrennt mit cb:-Praefix
+[edgetts normal] -> HTTP 200 (keine Regression)
 ```
 
-Retry-Fehlerlogging im Chat-Pfad korrekt ausgeloest (3 Versuche, rot).
+Achtung: Der Chatterbox-Server laeuft hier auf **Port 8004** (nicht 8000).
+`CB_BASE_URL` per Umgebungsvariable setzen:
+`export CB_BASE_URL=http://127.0.0.1:8004`.
+
+Voices-Liste liefert reine Strings (`Abigail.wav`), keine Objekte — der
+Parser in `_list_provider_voices()` behandelt beide Formate.
 
 ### Tests
 
@@ -72,14 +81,14 @@ Retry-Fehlerlogging im Chat-Pfad korrekt ausgeloest (3 Versuche, rot).
 pytest -m "not network" -q -> 41 passed, 1 deselected
 ```
 
-Der bestehende Test `test_model_all_unknown_prefix_returns_422` wurde von
-`cb:` auf `qwen:` umgestellt (cb ist jetzt bekannt). Neuer Test:
-`test_chatterbox_prefix_is_known` (Praefix-Validierung akzeptiert, Verbindung
-scheitert erwartungsgemaess).
+Zusaetzlich behobener Bug: `_handle_chat_text()` war synchron und rief
+`asyncio.run()` auf, obwohl der aufrufende Endpoint bereits in einem
+Event-Loop laeuft → `RuntimeError: asyncio.run() cannot be called from a
+running event loop`. Jetzt async + `await _list_provider_voices(...)`.
 
 ### pygount
 
-Kern 853 -> **980 Code-Zeilen** (+127), davon main.py +~100 (430 -> ~530).
+Kern 853 -> **984 Code-Zeilen** (+131), davon main.py ~+7, tests +~4.
 
 ## Bewertung
 
