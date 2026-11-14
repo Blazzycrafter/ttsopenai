@@ -303,6 +303,49 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
     await asyncio.gather(*worker_tasks, return_exceptions=True)
 
 
+async def stream_tts_whole(text: str, voice: str, speed: float, prebuffer: bool,
+                           audio_format: str, request_id: str):
+    """split_mode=none: kein Splitting, der komplette Text geht in einen Durchlauf.
+
+    Einziges Chunk = gesamter Input. Retry/Logging wie ueberall.
+    """
+    from edgytts import MP3_SILENCE_FRAME
+
+    rate_str = f"{round((speed - 1.0) * 100):+d}%"
+
+    if prebuffer:
+        for _ in range(12):
+            yield MP3_SILENCE_FRAME
+            await asyncio.sleep(0.02)
+
+    chunk = re.sub(r"\s+", " ", text).strip()
+    if not chunk:
+        return
+
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            communicate = edge_tts.Communicate(chunk, voice, rate=rate_str)
+            chunk_mp3 = bytearray()
+            async for piece in communicate.stream():
+                if piece["type"] == "audio":
+                    chunk_mp3.extend(piece["data"])
+            audio_data = await asyncio.to_thread(
+                convert_audio_chunk, bytes(chunk_mp3), audio_format)
+            if audio_data:
+                yield audio_data
+            return
+        except Exception as e:
+            msg = (f"[{request_id}] chunk 0 Versuch "
+                   f"{attempt}/{MAX_RETRIES}: {e}")
+            if attempt < MAX_RETRIES:
+                wait = BACKOFF_SECONDS[attempt - 1]
+                _error(f"{msg} — Retry in {wait:.1f}s")
+                await asyncio.sleep(wait)
+            else:
+                _error(f"{msg} — endgültig fehlgeschlagen")
+                raise
+
+
 async def _call_chatterbox(text: str, voice_id: str, response_format: str,
                            speed: float, seed: int | None,
                            request_id: str) -> bytes:
@@ -476,9 +519,9 @@ async def generate_speech(request: TTSRequest):
     m_type = media_types.get(config["audio_format"], "audio/ogg")
 
     split_mode = str(config.get("split_mode", "parallel")).strip().lower()
-    if split_mode not in ("parallel", "sequential"):
+    if split_mode not in ("parallel", "sequential", "none"):
         detail = (f"model.split_mode: ungueltig {split_mode!r} "
-                  f"(zulaessig: parallel, sequential)")
+                  f"(zulaessig: parallel, sequential, none)")
         _error(f"[{request_id}] {detail}")
         raise HTTPException(status_code=422, detail=detail)
 
@@ -491,6 +534,18 @@ async def generate_speech(request: TTSRequest):
         stream = stream_tts_chatterbox(
             request.input,
             voice_id,
+            request.speed,
+            request.prebuffer,
+            config["audio_format"],
+            request_id,
+        )
+        return StreamingResponse(stream, media_type=m_type)
+
+    if split_mode == "none":
+        _log(f"[{request_id}] Modus: none (kein Splitting)")
+        stream = stream_tts_whole(
+            request.input,
+            config["voice"],
             request.speed,
             request.prebuffer,
             config["audio_format"],
@@ -718,7 +773,7 @@ def _kv_to_json(pairs: dict, request_id: str) -> tuple[int, str, dict | None]:
     if sm:
         out["split_mode"] = sm
 
-    # split_mode wird im TTS-Endpoint validiert (parallel|sequential)
+    # split_mode wird im TTS-Endpoint validiert (parallel|sequential|none)
     return (200, json.dumps(out, ensure_ascii=False), out)
 
 

@@ -1,6 +1,7 @@
 """Tests for the text splitter and the OpenAI-compatible speech endpoint."""
 import asyncio
 import json
+import re
 
 import pytest
 from fastapi import HTTPException
@@ -579,3 +580,29 @@ def test_split_mode_invalid_returns_422():
                          "model": '{"model":"edgetts","split_mode":"parallelx"}'})
     assert r.status_code == 422
     assert "split_mode" in r.json()["detail"]
+
+
+def test_split_mode_none_sends_whole_text(monkeypatch):
+    """split_mode=none: keine Chunkung, kompletter Text geht in einen Aufruf."""
+    import main as m
+
+    seen = []
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate=None):
+            seen.append(text)
+
+        async def stream(self):
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    monkeypatch.setattr(m.edge_tts, "Communicate", FakeCommunicate)
+
+    long_text = ("Erster Satz. Zweiter Satz! Und eine Frage? Ja. "
+                 "Noch mehr Text, der normalerweise in Chunks zerfiele.")
+    chunks = asyncio.run(_collect(m.stream_tts_whole(
+        long_text, "de-DE-KatjaNeural", 1.0, False, "mp3", "none-test")))
+
+    # genau EIN Aufruf mit dem gesamten Text
+    assert len(seen) == 1
+    assert seen[0] == re.sub(r"\s+", " ", long_text).strip()
+    assert chunks == [MP3_SILENCE_FRAME]

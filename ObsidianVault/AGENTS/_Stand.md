@@ -100,7 +100,8 @@ ueber Wikilinks angebunden:
   [[BEFUNDE/20261114_pygount_loc]],
   [[BEFUNDE/20261114_testrun_failures]],
   [[BEFUNDE/20261114_async_restored]],
-  [[BEFUNDE/20261114_chatterbox_provider]]
+  [[BEFUNDE/20261114_chatterbox_provider]],
+  [[BEFUNDE/20261114_split_mode_none]]
 - PROJEKT: [[PROJEKT/20261114_architecture_decisions]],
   [[PROJEKT/20261114_logging_retry_feature]],
   [[PROJEKT/20261114_model_config_parser]],
