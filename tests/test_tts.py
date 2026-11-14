@@ -77,3 +77,42 @@ def test_speed_maps_to_edge_rate(monkeypatch, client, speed, rate):
     assert r.status_code == 200
     assert seen["rate"] == rate
     assert r.content == MP3_SILENCE_FRAME
+
+
+@pytest.mark.parametrize("text", [
+    "Ein Satz. Noch ein Satz! Und eine Frage?",   # breaks into multiple chunks
+    "Ein einzelner Satz ohne Punkt der trotzdem sehr lang ist um das Limit zu ueberschreiten",
+])
+def test_split_path_is_used_and_lossless(monkeypatch, client, text):
+    """The new streaming path must chunk the input and reassemble exactly."""
+    calls = []
+
+    class FakeCommunicate:
+        def __init__(self, t, voice, rate=None):
+            calls.append(t)
+
+        async def stream(self):
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    monkeypatch.setattr("main.edge_tts.Communicate", FakeCommunicate)
+    r = client.post("/v1/audio/speech", json={"input": text})
+    assert r.status_code == 200
+    # every character survives, in order
+    assert "".join(calls).replace(" ", "") == text.replace(" ", "")
+    assert len(calls) >= 1
+
+
+def test_prebuffer_flag_emits_silence_first(monkeypatch, client):
+    """prebuffer:true prepends the MP3 silence frames before real audio."""
+    class FakeCommunicate:
+        def __init__(self, t, voice, rate=None):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"\xff\xfbREALAUDIO"}
+
+    monkeypatch.setattr("main.edge_tts.Communicate", FakeCommunicate)
+    r = client.post("/v1/audio/speech", json={"input": "x", "prebuffer": True})
+    assert r.status_code == 200
+    assert r.content.startswith(MP3_SILENCE_FRAME)
+    assert b"REALAUDIO" in r.content

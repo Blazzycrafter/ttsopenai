@@ -58,6 +58,12 @@ pytest                      # full suite
 pytest -m "not network"     # offline only (what CI runs)
 ```
 
+## Dokumentation & Wissensablage
+
+Alle Befunde, Entscheidungen und Notizen liegen im Obsidian-Vault unter
+`ObsidianVault/` (BEFUNDE/, WISSEN/, PROJEKT/). Arbeitsregeln für Agenten
+stehen in `AGENTS.md`; der aktuelle Wissenstand in `ObsidianVault/AGENTS/_Stand.md`.
+
 ## Notes
 
 - Default voice: `de-DE-KatjaNeural`. List all: `edge-tts --list-voices`.
