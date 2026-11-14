@@ -186,6 +186,9 @@
   },
   "active": "eb096a5ec42244ea",
   "lastOpenFiles": [
+    "BEFUNDE/20261114_chat_helper.md",
+    "PROJEKT/20261114_architecture_decisions.md",
+    "Unbenannt.base",
     "BEFUNDE/20261114_testrun_failures.md",
     "BEFUNDE/20261114_provider_router.md",
     "PROJEKT/20261114_provider_router_chat_helper.md",
@@ -201,7 +204,6 @@
     "WISSEN/pygount_tooling.md",
     "BEFUNDE/20261114_main_py_quality.md",
     "BEFUNDE/20261114_pygount_loc.md",
-    "PROJEKT/20261114_architecture_decisions.md",
     "Willkommen.md"
   ]
 }

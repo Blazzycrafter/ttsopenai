@@ -31,6 +31,9 @@ PROVIDER_PREFIXES = {
     # "at": "azure",
 }
 
+# OpenAI-kompatible Modellliste fuer GET /v1/models
+CHAT_MODEL_IDS = ["edgetts", "all"]
+
 
 def _ts() -> str:
     """Zeitstempel im Format YYYY-MM-DD HH:MM:SS.mmm."""
@@ -328,6 +331,260 @@ async def generate_speech(request: TTSRequest):
         ),
         media_type=m_type,
     )
+
+
+# --- 4. OPENAI-KOMPATIBLER CHAT-HELFER --------------------------------------
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    model: str = "edgetts"
+    messages: list[ChatMessage]
+    stream: bool = False
+    temperature: float | None = None
+    max_tokens: int | None = None
+
+
+def _last_user_message(messages: list[ChatMessage]) -> str:
+    """Nur die allerletzte Nachricht mit role=='user' zaehlt.
+
+    System-Prompts, Character-Cards und Verlauf werden bewusst ignoriert.
+    """
+    for msg in reversed(messages):
+        if msg.role == "user":
+            return (msg.content or "").strip()
+    return ""
+
+
+def _help_text() -> str:
+    lines = [
+        "Verfuegbare Befehle:",
+        "",
+        "help",
+        "   Diese Uebersicht.",
+        "",
+        "voices:<provider> [filter]",
+        "   Zeigt die Stimmen eines Providers. provider = etts|edgetts (all-Modus).",
+        "   Optionaler Filter, z.B.: voices:edgetts de-DE",
+        "",
+        "model=<...> narrator=<provider:voice> format=<mp3|ogg|wav> workers=<int> split_mode=<...>",
+        "   Baut daraus den fertigen JSON-Einzeiler fuer das model-Feld.",
+        "",
+        "Gueltige Modelle: edgetts, all",
+        "Provider-Praefixe: " + ", ".join(f"{k}:" for k in sorted(PROVIDER_PREFIXES)),
+        "JSON-Config-Felder: narrator_voice, audio_format, max_workers, split_mode",
+    ]
+    return "\n".join(lines)
+
+
+async def _list_provider_voices(provider: str, flt: str = "") -> dict:
+    """Holt die Stimmen fuer einen Provider.
+
+    edge_tts.list_voices() ist eine Coroutine -> awaiten.
+    """
+    key = provider.strip().lower().rstrip(":")
+    resolved = PROVIDER_PREFIXES.get(key)
+    if resolved is None:
+        return {
+            "status": "nicht implementiert",
+            "provider": provider,
+            "detail": f"Provider {provider!r} ist noch nicht angebunden "
+                      f"(bekannt: {', '.join(sorted(PROVIDER_PREFIXES))})",
+        }
+    if resolved != "edgetts":
+        return {
+            "status": "nicht implementiert",
+            "provider": provider,
+            "detail": f"Provider {provider!r} ist vorbereitet, aber noch nicht aktiv.",
+        }
+
+    voices = await edge_tts.list_voices()
+    items = []
+    for v in voices:
+        name = v.get("ShortName", "")
+        if flt and flt.lower() not in name.lower():
+            continue
+        items.append({
+            "short_name": name,
+            "locale": v.get("Locale", ""),
+            "gender": v.get("Gender", ""),
+        })
+
+    names = [i["short_name"] for i in items]
+    prefixed = [f"etts:{n}" for n in names]
+
+    return {
+        "status": "ok",
+        "provider": provider,
+        "count": len(items),
+        "voices": items,
+        "comma_list": ", ".join(names),
+        "comma_list_prefixed": ", ".join(prefixed),
+        "hint": "Mit model=all Praefix nutzen: narrator=etts:<ShortName>",
+    }
+
+
+def _parse_kv_command(text: str) -> dict:
+    """Parst Schlauel-Wert-Paare wie `model=all narrator=etts:de-... format=mp3`."""
+    pairs = {}
+    for tok in text.split():
+        if "=" in tok:
+            k, _, v = tok.partition("=")
+            pairs[k.strip().lower()] = v.strip()
+    return pairs
+
+
+def _kv_to_json(pairs: dict, request_id: str) -> tuple[int, str, dict | None]:
+    """Validiert ein Key-Value-Paar-Set und baut das model-JSON.
+
+    Rueckgabe: (http_status, detail oder JSON-String, config-Dict oder None).
+    """
+    out: dict = {}
+
+    model = pairs.get("model", "edgetts").strip().lower()
+    if model not in VALID_MODELS:
+        return (422, f"unbekanntes Modell {pairs.get('model')!r} "
+                       f"(zulaessig: {', '.join(sorted(VALID_MODELS))})", None)
+    out["model"] = model
+
+    voice_raw = pairs.get("narrator") or pairs.get("narrator_voice")
+    if voice_raw:
+        if model == "all":
+            try:
+                resolved = resolve_voice(voice_raw, "all", request_id)
+            except HTTPException as e:
+                return (422, e.detail, None)
+            out["narrator_voice"] = voice_raw  # mit Praefix, im TTS-Request aufloesen
+        else:
+            out["narrator_voice"] = voice_raw
+
+    fmt = pairs.get("format") or pairs.get("audio_format")
+    if fmt:
+        fmt = fmt.strip().lower()
+        if fmt not in ("mp3", "ogg", "wav"):
+            return (422, f"ungueltiges format {fmt!r} (mp3/ogg/wav)", None)
+        out["audio_format"] = fmt
+
+    workers = pairs.get("workers") or pairs.get("max_workers")
+    if workers:
+        try:
+            out["max_workers"] = int(workers)
+        except ValueError:
+            return (422, f"workers kein int ({workers!r})", None)
+
+    sm = pairs.get("split_mode")
+    if sm:
+        out["split_mode"] = sm
+
+    return (200, json.dumps(out, ensure_ascii=False), out)
+
+
+def _handle_chat_text(text: str, request_id: str) -> str:
+    """Fuehrt den letzten User-Text als Befehl aus, gibt Antworttext zurueck."""
+    t = (text or "").strip()
+
+    if not t:
+        return "Leere Anfrage. Schreibe 'help' fuer die Befehlsliste."
+
+    if t.lower() == "help":
+        return _help_text()
+
+    if t.lower().startswith("voices:"):
+        rest = t[len("voices:"):].strip()
+        parts = rest.split(maxsplit=1)
+        provider = parts[0] if parts else ""
+        flt = parts[1] if len(parts) > 1 else ""
+        if not provider:
+            return "Syntax: voices:<provider> [filter] — z.B. voices:edgetts de-DE"
+        info = asyncio.run(_list_provider_voices(provider, flt))
+        if info["status"] != "ok":
+            return info["detail"]
+        lines = [f"{info['count']} Stimmen bei Provider {provider!r}:"]
+        for v in info["voices"]:
+            lines.append(f"  {v['short_name']}  ({v['locale']}, {v['gender']})")
+        lines.append("")
+        lines.append("Kommagetrennt (Direktmodus):")
+        lines.append(info["comma_list"])
+        lines.append("")
+        lines.append("Kommagetrennt (mit etts:-Praefix fuer model=all):")
+        lines.append(info["comma_list_prefixed"])
+        return "\n".join(lines)
+
+    # Key-Value-Generator: enthaelt mindestens ein '=' und gueltige Schluessel
+    pairs = _parse_kv_command(t)
+    if any(k in pairs for k in ("model", "narrator", "narrator_voice",
+                                "format", "audio_format", "workers",
+                                "max_workers", "split_mode")):
+        status, detail, cfg = _kv_to_json(pairs, request_id)
+        if status != 200:
+            _error(f"[{request_id}] chat kv: {detail}")
+            return f"Fehler: {detail}"
+        return ("fertiges model-JSON:\n\n```json\n"
+                f"{detail}\n```\n\nIn das model-Feld des TTS-Requests kopieren.")
+
+    return ("Unbekannter Befehl. 'help' zeigt die verfuegbaren Befehle.\n"
+            "Beispiele:\n"
+            "  voices:edgetts de-DE\n"
+            "  model=all narrator=etts:de-DE-ConradNeural format=mp3 workers=4")
+
+
+def _chat_response(payload: dict, model: str, content: str) -> dict:
+    return {
+        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(datetime.now().timestamp()),
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": content},
+            "finish_reason": "stop",
+        }],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+    }
+
+
+@app.get("/v1/models")
+async def list_models():
+    return {
+        "object": "list",
+        "data": [
+            {"id": mid, "object": "model", "created": 0,
+             "owned_by": "ttsopenai"}
+            for mid in CHAT_MODEL_IDS
+        ],
+    }
+
+
+@app.post("/v1/chat/completions")
+async def chat_completions(request: ChatRequest):
+    request_id = uuid.uuid4().hex[:8]
+    _log(f"[{request_id}] POST /v1/chat/completions model={request.model} "
+         f"stream={request.stream} messages={len(request.messages)}")
+
+    text = _last_user_message(request.messages)
+    content = _handle_chat_text(text, request_id)
+
+    if request.stream:
+        async def sse_gen():
+            chunk_payload = _chat_response({}, request.model, content)
+            chunk_payload["object"] = "chat.completion.chunk"
+            for piece in [content[i:i + 40] for i in range(0, len(content), 40)] or [""]:
+                delta = dict(chunk_payload)
+                delta["choices"] = [{"index": 0,
+                                     "delta": {"content": piece},
+                                     "finish_reason": None}]
+                yield f"data: {json.dumps(delta, ensure_ascii=False)}\n\n"
+            final = dict(chunk_payload)
+            final["choices"] = [{"index": 0, "delta": {},
+                                 "finish_reason": "stop"}]
+            yield f"data: {json.dumps(final, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(sse_gen(), media_type="text/event-stream")
+
+    return _chat_response({}, request.model, content)
 
 
 if __name__ == "__main__":

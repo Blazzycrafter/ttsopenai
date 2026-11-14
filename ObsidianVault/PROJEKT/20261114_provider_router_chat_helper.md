@@ -134,4 +134,12 @@ Feature B:
 - **`VALID_MODELS` ersetzt `tts-1` komplett** — keine Rueckwaerts-
   kompatibilitaet, Gewollt.
 
-Stand: 2026-11-14
+## Status: UMGESETZT (Feature A + B)
+
+- Zwischen-Commit 1: `90012d5` Planung
+- Zwischen-Commit 2: `6a08c3d` Feature A Provider-Router
+- Abschluss-Commit 3: diese Datei
+
+Befunde: `BEFUNDE/20261114_provider_router.md`,
+`BEFUNDE/20261114_chat_helper.md`.
+Kernwachstum: 469 -> 758 Code-Zeilen (+289). Tests: 37 passed offline.

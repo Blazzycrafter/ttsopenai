@@ -3,7 +3,11 @@ datum: 2026-11-14
 typ: projekt
 quelle: session
 status: neu
-tags: [architektur, audio_format, prebuffer, roadmap]
+tags:
+  - architektur
+  - audio_format
+  - prebuffer
+  - roadmap
 ---
 
 # Architektur-Entscheidungen & offene Optionen

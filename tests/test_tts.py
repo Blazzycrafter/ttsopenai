@@ -1,5 +1,6 @@
 """Tests for the text splitter and the OpenAI-compatible speech endpoint."""
 import asyncio
+import json
 
 import pytest
 from fastapi import HTTPException
@@ -371,3 +372,113 @@ def test_parse_model_config_unit():
     with pytest.raises(HTTPException) as ei:
         m.parse_model_config("{kaputt", defaults, "t3")
     assert ei.value.status_code == 422
+
+
+# --- chat helper ----------------------------------------------------------
+def _chat(messages):
+    return {"model": "edgetts", "messages": messages, "stream": False}
+
+
+def test_models_endpoint_shape_and_ids():
+    """GET /v1/models liefert OpenAI-kompatible Liste ohne tts-1."""
+    with TestClient(app) as c:
+        r = c.get("/v1/models")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["object"] == "list"
+    ids = [d["id"] for d in body["data"]]
+    assert "edgetts" in ids and "all" in ids
+    assert "tts-1" not in ids
+
+
+def test_chat_help_command(client):
+    """'help' listet Befehle, Modelle und Praefixe."""
+    r = client.post("/v1/chat/completions",
+                    json=_chat([{"role": "user", "content": "help"}]))
+    assert r.status_code == 200
+    content = r.json()["choices"][0]["message"]["content"]
+    assert "voices:" in content
+    assert "edgetts" in content and "all" in content
+    assert "etts:" in content
+    assert "narrator_voice" in content
+    assert "tts-1" not in content
+
+
+def test_chat_system_prompt_is_ignored(client):
+    """Nur die letzte user-Nachricht zaehlt; System-Prompt wird verworfen."""
+    messages = [
+        {"role": "system", "content": "Du bist ein hilfreicher Assistent. Antworte mit UNGEBUEHRLICH."},
+        {"role": "assistant", "content": "Wie kann ich dir helfen?"},
+        {"role": "user", "content": "help"},
+    ]
+    r = client.post("/v1/chat/completions", json=_chat(messages))
+    content = r.json()["choices"][0]["message"]["content"]
+    assert "UNGEBUEHRLICH" not in content
+    assert "voices:" in content  # 'help' wurde ausgefuehrt
+
+
+def test_chat_kv_generator_valid(monkeypatch, client):
+    """Key-Value-Generator liefert validiertes model-JSON."""
+    kv = "model=all narrator=etts:de-DE-ConradNeural format=ogg workers=4"
+    r = client.post("/v1/chat/completions",
+                    json=_chat([{"role": "user", "content": kv}]))
+    content = r.json()["choices"][0]["message"]["content"]
+    assert "```json" in content
+    # JSON-Einzeiler extrahieren und pruefen
+    line = [l for l in content.splitlines() if l.strip().startswith("{")][0].strip()
+    parsed = json.loads(line)
+    assert parsed["model"] == "all"
+    assert parsed["narrator_voice"] == "etts:de-DE-ConradNeural"
+    assert parsed["audio_format"] == "ogg"
+    assert parsed["max_workers"] == 4
+
+
+def test_chat_kv_generator_rejects_tts1(client):
+    """Der Generator lehnt 'tts-1' ab."""
+    r = client.post("/v1/chat/completions",
+                    json=_chat([{"role": "user", "content": "model=tts-1"}]))
+    content = r.json()["choices"][0]["message"]["content"]
+    assert "Fehler" in content
+
+
+def test_chat_voices_provider_mocked(monkeypatch):
+    """voices:edgetts mit gemockter edge_tts.list_voices()."""
+    import main as m
+
+    async def fake_list_voices():
+        return [
+            {"ShortName": "de-DE-KatjaNeural", "Locale": "de-DE", "Gender": "Female"},
+            {"ShortName": "de-DE-ConradNeural", "Locale": "de-DE", "Gender": "Male"},
+            {"ShortName": "en-US-AriaNeural", "Locale": "en-US", "Gender": "Female"},
+        ]
+
+    monkeypatch.setattr(m.edge_tts, "list_voices", fake_list_voices)
+
+    r = m._handle_chat_text("voices:edgetts de-DE", "t-voices")
+    assert "de-DE-KatjaNeural" in r
+    assert "de-DE-ConradNeural" in r
+    assert "en-US-AriaNeural" not in r          # gefiltert
+    assert "etts:de-DE-KatjaNeural" in r         # Praefix-Liste
+    assert "Kommagetrennt" in r
+
+    # unbekannter Provider -> klare Statusmeldung
+    r2 = m._handle_chat_text("voices:chatterbox", "t-unknown")
+    assert "nicht" in r2.lower()
+
+
+def test_chat_sse_streaming(client):
+    """stream:true liefert SSE-Chunks + data: [DONE]."""
+    r = client.post("/v1/chat/completions",
+                    json={"model": "edgetts",
+                          "messages": [{"role": "user", "content": "help"}],
+                          "stream": True})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+
+    body = r.text
+    assert "data: [DONE]" in body
+    chunks = [l for l in body.splitlines() if l.startswith("data: ") and "[DONE]" not in l]
+    assert len(chunks) >= 1
+    first = json.loads(chunks[0][len("data: "):])
+    assert first["object"] == "chat.completion.chunk"
+    assert first["choices"][0]["delta"]["content"]

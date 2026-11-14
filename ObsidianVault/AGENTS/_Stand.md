@@ -68,17 +68,20 @@ Weitere offene Punkte siehe unten.
    main.py-Version mit bereits implementiertem `prebuffer`. Inhalt und
    Kontext dokumentiert in `BEFUNDE/20261114_commit_review.md`.
 
-## Metriken-Basis (pygount, 2026-11-14, nach Feature A Provider-Router)
+## Metriken-Basis (pygount, 2026-11-14, nach Feature B Chat-Helfer)
 
-- Kern (main.py + edgytts.py + tests/test_tts.py): **527 Python-Code-Zeilen**
-  (+58 gegenueber Model-Config-Stand), 92 doc. Dateizahl 3.
+- Kern (main.py + edgytts.py + tests/test_tts.py): **758 Python-Code-Zeilen**
+  (+231 gegenueber Feature-A-Stand), 119 doc / 276 empty. Dateizahl 3.
+  (`totalSourceCount=852`, `totalStringCount=94`.)
+- main.py: 382 code, tests/test_tts.py: 303 code, edgytts.py: 73 code.
 - Gesamt-Repo ohne .venv/.git: 519 Code-Zeilen / 376 Doku-Zeilen ueber 18
   Dateien — Python 316 Code, JSON 186, YAML 12, INI 5.
 - Vault (Markdown) = 197 Zeilen Doku.
 - Details: `BEFUNDE/20261114_pygount_loc.md` (Ausgangswert),
   `BEFUNDE/20261114_logging_retry_implemented.md`,
   `BEFUNDE/20261114_model_config_parser.md`,
-  `BEFUNDE/20261114_provider_router.md`.
+  `BEFUNDE/20261114_provider_router.md`,
+  `BEFUNDE/20261114_chat_helper.md`.
 - Wiederholen bei jeder inhaltlichen Aenderung mit
   `--suffix=py main.py edgytts.py tests/test_tts.py`, um Wachstum zu messen.
 
