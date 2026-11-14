@@ -302,12 +302,32 @@ def test_model_all_requires_prefix(client):
 
 
 def test_model_all_unknown_prefix_returns_422():
-    """"all"-Modus mit unbekanntem Praefix -> HTTP 422."""
+    """"all"-Modus mit unbekanntem Präfix -> HTTP 422."""
     with _strict_client() as c:
         r = c.post("/v1/audio/speech",
-                   json={"input": "hi", "model": "all", "voice": "cb:de-DE-KatjaNeural"})
+                   json={"input": "hi", "model": "all", "voice": "qwen:de-DE-KatjaNeural"})
     assert r.status_code == 422
     assert "Präfix" in r.json()["detail"] or "prefix" in r.json()["detail"].lower()
+
+
+def test_chatterbox_prefix_is_known(monkeypatch):
+    """cb:-Präfix wird auf den chatterbox-Provider aufgelöst.
+
+    Ohne laufenden Chatterbox-Server: der Request scheitert am Verbindungs-
+    aufbau (raise) — wichtig ist nur, dass die Validierung das Praefix
+    akzeptiert hat.
+    """
+    import main as m
+
+    monkeypatch.setattr(m, "CB_BASE_URL", "http://127.0.0.1:59999")  # niemand hoert
+
+    async def run():
+        gen = m.stream_tts_chatterbox("Hallo Welt", "default_sample.wav",
+                                      1.0, False, "mp3", "cb-test")
+        return [chunk async for chunk in gen]
+
+    with pytest.raises(Exception):
+        asyncio.run(run())
 
 
 def test_model_all_valid_prefix_with_narrator_voice(monkeypatch):

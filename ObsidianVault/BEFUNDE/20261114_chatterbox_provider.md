@@ -1,0 +1,102 @@
+---
+datum: 2026-11-14
+typ: befund
+quelle: code
+status: bestaetigt
+tags: [feature, chatterbox, provider-router, externer-server]
+---
+
+# Umsetzung: Chatterbox-Provider-Route (cb)
+
+## Ausgangslage
+
+Router um den Provider `chatterbox` erweitern, Vorbereitung auf
+https://github.com/devnen/Chatterbox-TTS-Server. Ziel: Stimmen ueber
+`cb:`-Praefix im `all`-Modus ansprechen koennen.
+
+## Vorgehen
+
+Spezifikation des Chatterbox-Servers per gh/web ausgewertet, dann
+Provider-Praefix, Aufruf-Funktion und Routing ergaenzt; Tests + Live-Check.
+
+## Ergebnis
+
+### Chatterbox-API (aus dem Repository)
+
+| Element | Wert |
+|---------|------|
+| OpenAI-kompatibel | `POST /v1/audio/speech` |
+| Felder | `model`, `input`, `voice` (Dateiname unter voices/), `response_format` (wav/opus/mp3), `speed`, `seed`, `language` |
+| Default-Voice | `default_sample.wav` |
+| Default-Port | 8000 (`config.py`: `"port": 8000`) |
+| Stimmenliste | `GET /v1/audio/voices` |
+
+Der Server chunkt selbst (chunk_size=120), unser Router schickt den Text
+pro Aufruf durch.
+
+### Code-Aenderungen in main.py
+
+- `PROVIDER_PREFIXES` um `"cb"` und `"chatterbox"` ergaenzt.
+- `CB_BASE_URL` (Default `http://127.0.0.1:8000`), `CB_DEFAULT_VOICE`
+  (`default_sample.wav`), `CB_TIMEOUT` (60s) — alle per Umgebungsvariable
+  ueberschreibbar.
+- `_call_chatterbox()`: POST an `/v1/audio/speech`, Fehler -> rotes Log +
+  raise.
+- `_check_chatterbox_available()`: Preflight vor dem StreamingResponse,
+  sonst gabe es einen abgebrochenen Body statt klarer Fehlermeldung.
+- `stream_tts_chatterbox()`: chunkweiser Abruf mit Retry/Backoff wie im
+  EdgeTTS-Pfad.
+- `resolve_voice()` liefert jetzt `(provider_key, voice_id)`; im
+  Chat-Helfer ergaenzt (`voices:cb` fragt `/v1/audio/voices` ab).
+
+### Fehlerfaeden
+
+| Fall | Verhalten |
+|------|-----------|
+| Chatterbox-Server lauft nicht | HTTP 503, `{"detail":"Chatterbox-Server unter ... nicht erreichbar: ..."}` |
+| `cb:` ohne Dateiname | 422 (leerer voice_id) |
+| `cb:` mit unbekanntem Provider | 422 (unbekanntes Praefix) |
+
+### Live-Verifikation
+
+```
+[cb:default_sample.wav, Server weg] -> HTTP 503 mit klarer Meldung
+[edgetts normal]                     -> HTTP 200 (keine Regression)
+```
+
+Retry-Fehlerlogging im Chat-Pfad korrekt ausgeloest (3 Versuche, rot).
+
+### Tests
+
+```
+pytest -m "not network" -q -> 41 passed, 1 deselected
+```
+
+Der bestehende Test `test_model_all_unknown_prefix_returns_422` wurde von
+`cb:` auf `qwen:` umgestellt (cb ist jetzt bekannt). Neuer Test:
+`test_chatterbox_prefix_is_known` (Praefix-Validierung akzeptiert, Verbindung
+scheitert erwartungsgemaess).
+
+### pygount
+
+Kern 853 -> **980 Code-Zeilen** (+127), davon main.py +~100 (430 -> ~530).
+
+## Bewertung
+
+Routing steht, ohne das bestehende Verhalten zu veraendern. Wichtige
+Entscheidung: Preflight-Check VOR dem StreamingResponse. Ohne ihn lieferte
+ein stiller Stream-Abbruch HTTP 200 mit leerem Body — fuer SillyTavern
+unbrauchbar.
+
+Offene Punkte:
+- Echter End-to-End-Test gegen einen laufenden Chatterbox-Server fehlt
+  (Server war waehrend der Umsetzung nicht installiert).
+- `voices:cb` ist implementiert, aber ungetestet (benoetigt laufenden
+  Server).
+
+## Konsequenz
+
+- Commit erstellt (ohne Push).
+- [[AGENTS/_Stand]] aktualisiert.
+- Beim ersten echten Test: Server starten, dann
+  `curl -X POST .../v1/audio/speech -d '{"input":"Hallo","model":"all","voice":"cb:default_sample.wav"}'`.

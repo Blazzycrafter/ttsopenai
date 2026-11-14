@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -25,14 +26,23 @@ VALID_MODELS = {"edgetts", "all"}
 PROVIDER_PREFIXES = {
     "etts": "edgetts",
     "edgetts": "edgetts",
+    "cb": "chatterbox",
+    "chatterbox": "chatterbox",
     # vorbereitet fuer spaetere Backends:
-    # "cb": "chatterbox",
     # "qwen": "qwen",
     # "at": "azure",
 }
 
 # OpenAI-kompatible Modellliste fuer GET /v1/models
 CHAT_MODEL_IDS = ["edgetts", "all"]
+
+# ----------------------------------------------------------------------------
+# Chatterbox-TTS-Server (https://github.com/devnen/Chatterbox-TTS-Server)
+# Standard: Port 8000, /v1/audio/speech, voice = Dateiname unter voices/
+# ----------------------------------------------------------------------------
+CB_BASE_URL = os.environ.get("CB_BASE_URL", "http://127.0.0.1:8000")
+CB_DEFAULT_VOICE = os.environ.get("CB_DEFAULT_VOICE", "default_sample.wav")
+CB_TIMEOUT = float(os.environ.get("CB_TIMEOUT", "60"))
 
 
 def _ts() -> str:
@@ -68,10 +78,11 @@ def resolve_voice(voice: str, model: str, request_id: str) -> str:
     Router-Modus (`model == "all"`): `provider:voice_id` -> voice_id; das
     Praefix muss in PROVIDER_PREFIXES bekannt sein.
 
-    Wirft HTTPException(422) bei fehlendem/ungueltigem Praefix.
+    Rueckgabe: (provider_key, voice_id). Der Aufrufer entscheidet, ob der
+    EdgeTTS-Pfad oder der Chatterbox-Pfad genutzt wird.
     """
     if model != "all":
-        return voice
+        return ("edgetts", voice)
 
     if ":" not in voice:
         detail = (f"voice: im all-Modus wird 'provider:voice_id' erwartet, "
@@ -92,7 +103,7 @@ def resolve_voice(voice: str, model: str, request_id: str) -> str:
         _error(f"[{request_id}] {detail}")
         raise HTTPException(status_code=422, detail=detail)
 
-    return voice_id
+    return (PROVIDER_PREFIXES[prefix], voice_id)
 
 
 def parse_model_config(model: str, request_defaults: dict, request_id: str) -> dict:
@@ -292,6 +303,106 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
     await asyncio.gather(*worker_tasks, return_exceptions=True)
 
 
+async def _call_chatterbox(text: str, voice_id: str, response_format: str,
+                           speed: float, seed: int | None,
+                           request_id: str) -> bytes:
+    """Ruf den Chatterbox-TTS-Server (devnen) auf und liefere Audio-Bytes.
+
+    Nutzt die OpenAI-kompatible /v1/audio/speech-Schnittstelle des Servers.
+    Bei Fehler: rotes Logging + raise.
+    """
+    import httpx
+
+    payload = {
+        "model": "edgetts",
+        "input": text,
+        "voice": voice_id or CB_DEFAULT_VOICE,
+        "response_format": response_format if response_format in ("wav", "opus", "mp3") else "wav",
+        "speed": speed,
+    }
+    if seed is not None:
+        payload["seed"] = seed
+
+    url = f"{CB_BASE_URL.rstrip('/')}/v1/audio/speech"
+    try:
+        async with httpx.AsyncClient(timeout=CB_TIMEOUT) as client:
+            r = await client.post(url, json=payload)
+    except Exception as e:
+        _error(f"[{request_id}] chatterbox: Verbindung zu {url} fehlgeschlagen: {e}")
+        raise
+
+    if r.status_code != 200:
+        detail = (f"chatterbox HTTP {r.status_code}: "
+                  f"{r.text[:300] if r.text else '(kein Body)'}")
+        _error(f"[{request_id}] {detail}")
+        raise RuntimeError(detail)
+
+    return r.content
+
+
+async def _check_chatterbox_available(request_id: str) -> None:
+    """Preflight: prueft, ob der Chatterbox-Server erreichbar ist.
+
+    Wird VOR dem StreamingResponse-Aufruf ausgeführt, damit ein klarer
+    HTTP-Fehler (503) statt eines abgebrochenen Streams geliefert wird.
+    """
+    import httpx
+
+    url = f"{CB_BASE_URL.rstrip('/')}/v1/audio/voices"
+    try:
+        async with httpx.AsyncClient(timeout=min(CB_TIMEOUT, 10.0)) as client:
+            r = await client.get(url)
+        if r.status_code != 200:
+            detail = (f"chatterbox HTTP {r.status_code} bei Erreichbarkeits-"
+                      f"pruefung ({url})")
+            _error(f"[{request_id}] {detail}")
+            raise HTTPException(status_code=503, detail=detail)
+    except HTTPException:
+        raise
+    except Exception as e:
+        detail = (f"Chatterbox-Server unter {CB_BASE_URL} nicht erreichbar: "
+                  f"{e}. Server gestartet?")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=503, detail=detail)
+
+
+async def stream_tts_chatterbox(text: str, voice_id: str, speed: float,
+                                prebuffer: bool, audio_format: str,
+                                request_id: str):
+    """Chatterbox-Pfad: ruft den externen Server pro Textzeile auf.
+
+    Der Chatterbox-Server chunkt selbst (chunk_size=120), wir schicken den
+    Text einmalig durch und geben das Ergebnis zurueck. Retry/Logging wie
+    im EdgeTTS-Pfad.
+    """
+    from edgytts import MP3_SILENCE_FRAME
+
+    if prebuffer:
+        for _ in range(12):
+            yield MP3_SILENCE_FRAME
+            await asyncio.sleep(0.02)
+
+    chunks = split_text_hierarchical(text, 400)
+    for idx, chunk in enumerate(chunks):
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                data = await _call_chatterbox(chunk, voice_id, audio_format,
+                                              speed, None, request_id)
+                if data:
+                    yield data
+                break
+            except Exception as e:
+                msg = (f"[{request_id}] chatterbox Chunk {idx} Versuch "
+                       f"{attempt}/{MAX_RETRIES}: {e}")
+                if attempt < MAX_RETRIES:
+                    wait = BACKOFF_SECONDS[attempt - 1]
+                    _error(f"{msg} — Retry in {wait:.1f}s")
+                    await asyncio.sleep(wait)
+                else:
+                    _error(f"{msg} — endgültig fehlgeschlagen")
+                    raise
+
+
 async def stream_tts_sequential(text: str, voice: str, speed: float, prebuffer: bool,
                                 max_chars: int, audio_format: str, request_id: str):
     """Sequentielle Variante (urspruengliche Logik aus der alten main.py).
@@ -350,11 +461,12 @@ async def generate_speech(request: TTSRequest):
     config = parse_model_config(request.model, defaults, request_id)
 
     # Router-Aufloesung: im all-Modus muss voice ein bekanntes Praefix haben
-    effective_voice = resolve_voice(config["voice"], config["_model"], request_id)
-    config["voice"] = effective_voice
+    provider_key, voice_id = resolve_voice(config["voice"], config["_model"], request_id)
+    config["voice"] = voice_id
 
-    _log(f"[{request_id}] POST /v1/audio/speech voice={config['voice']} "
-         f"format={config['audio_format']} input={request.input!r}")
+    _log(f"[{request_id}] POST /v1/audio/speech provider={provider_key} "
+         f"voice={config['voice']} format={config['audio_format']} "
+         f"input={request.input!r}")
 
     media_types = {
         "ogg": "audio/ogg",
@@ -369,6 +481,22 @@ async def generate_speech(request: TTSRequest):
                   f"(zulaessig: parallel, sequential)")
         _error(f"[{request_id}] {detail}")
         raise HTTPException(status_code=422, detail=detail)
+
+    # Chatterbox-Pfad: externer Server, Provider-Key != edgetts
+    if provider_key == "chatterbox":
+        _log(f"[{request_id}] Modus: chatterbox -> {CB_BASE_URL}")
+        # Preflight vor dem Streaming, damit ein klarer Fehler statt
+        # abgebrochenem Body geliefert wird.
+        await _check_chatterbox_available(request_id)
+        stream = stream_tts_chatterbox(
+            request.input,
+            voice_id,
+            request.speed,
+            request.prebuffer,
+            config["audio_format"],
+            request_id,
+        )
+        return StreamingResponse(stream, media_type=m_type)
 
     if split_mode == "sequential":
         _log(f"[{request_id}] Modus: sequential (alt)")
@@ -437,6 +565,7 @@ def _help_text() -> str:
         "",
         "Gueltige Modelle: edgetts, all",
         "Provider-Praefixe: " + ", ".join(f"{k}:" for k in sorted(PROVIDER_PREFIXES)),
+        f"Chatterbox-Server: {CB_BASE_URL} (voices: cb:<dateiname>)",
         "JSON-Config-Felder: narrator_voice, audio_format, max_workers, split_mode",
     ]
     return "\n".join(lines)
@@ -456,6 +585,50 @@ async def _list_provider_voices(provider: str, flt: str = "") -> dict:
             "detail": f"Provider {provider!r} ist noch nicht angebunden "
                       f"(bekannt: {', '.join(sorted(PROVIDER_PREFIXES))})",
         }
+    if resolved == "chatterbox":
+        try:
+            import httpx
+
+            url = f"{CB_BASE_URL.rstrip('/')}/v1/audio/voices"
+            async with httpx.AsyncClient(timeout=CB_TIMEOUT) as client:
+                r = await client.get(url)
+            if r.status_code != 200:
+                return {
+                    "status": "fehler",
+                    "provider": provider,
+                    "detail": (f"Chatterbox-Server antwortete HTTP "
+                               f"{r.status_code} auf {url}"),
+                }
+            data = r.json()
+            # /v1/audio/voices ist OpenAI-kompatibel: Liste von Objekten mit id/name
+            items = []
+            for entry in (data.get("voices") or data.get("data") or []):
+                vid = (entry.get("id") or entry.get("name")
+                       or entry.get("voice_id") or "")
+                if not vid:
+                    continue
+                if flt and flt.lower() not in str(vid).lower():
+                    continue
+                items.append({"short_name": vid, "locale": "",
+                              "gender": ""})
+            names = [i["short_name"] for i in items]
+            return {
+                "status": "ok",
+                "provider": provider,
+                "count": len(items),
+                "voices": items,
+                "comma_list": ", ".join(names),
+                "comma_list_prefixed": ", ".join(f"cb:{n}" for n in names),
+                "hint": "Mit model=all Praefix nutzen: narrator=cb:<voice>",
+            }
+        except Exception as e:
+            return {
+                "status": "nicht erreichbar",
+                "provider": provider,
+                "detail": (f"Chatterbox-Server unter {CB_BASE_URL} nicht "
+                           f"erreichbar: {e}. Server gestartet?"),
+            }
+
     if resolved != "edgetts":
         return {
             "status": "nicht implementiert",
@@ -516,7 +689,7 @@ def _kv_to_json(pairs: dict, request_id: str) -> tuple[int, str, dict | None]:
     if voice_raw:
         if model == "all":
             try:
-                resolved = resolve_voice(voice_raw, "all", request_id)
+                resolve_voice(voice_raw, "all", request_id)
             except HTTPException as e:
                 return (422, e.detail, None)
             out["narrator_voice"] = voice_raw  # mit Praefix, im TTS-Request aufloesen
