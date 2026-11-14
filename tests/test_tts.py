@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from edgytts import MP3_SILENCE_FRAME, split_text_hierarchical as split
@@ -224,3 +225,102 @@ def test_worker_raises_after_all_retries_exhausted(monkeypatch):
     assert calls["count"] == main_module.MAX_RETRIES
     # Backoff laeuft NUR zwischen den Versuchen, nicht nach dem letzten
     assert sleeps == list(main_module.BACKOFF_SECONDS[:-1])
+
+
+# --- model config parser --------------------------------------------------
+def _strict_client():
+    """TestClient ohne raise_server_exceptions, damit HTTPException(422)
+    als Response-Objekt zurueckkommt und nicht der Test abortet."""
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_model_config_json_overrides(client):
+    """Gueltiges JSON im model-Feld: narrator_voice/audio_format/max_workers
+    ueberschreiben die Request-Defaults."""
+    seen = {}
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate=None):
+            seen.update(text=text, voice=voice)
+
+        async def stream(self):
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    class Ctx:
+        def __enter__(self):
+            import main as m
+            self._orig = m.edge_tts.Communicate
+            m.edge_tts.Communicate = FakeCommunicate
+            return self
+
+        def __exit__(self, *a):
+            import main as m
+            m.edge_tts.Communicate = self._orig
+
+    with Ctx():
+        with _strict_client() as c:
+            cfg = ("{\"model\":\"edgetts\",\"narrator_voice\":\"de-DE-ConradNeural\","
+                   "\"audio_format\":\"ogg\",\"max_workers\":3}")
+            r = c.post("/v1/audio/speech", json={"input": "hi", "model": cfg})
+
+    assert r.status_code == 200
+    assert seen["voice"] == "de-DE-ConradNeural"
+
+
+@pytest.mark.parametrize("model", ["tts-1", "edgetts", "TTS-1", "EdgeTTS"])
+def test_model_plain_string_accepted(monkeypatch, client, model):
+    """Reiner Modell-String (case-insensitive) wird akzeptiert."""
+    class FakeCommunicate:
+        def __init__(self, t, voice, rate=None):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    monkeypatch.setattr("main.edge_tts.Communicate", FakeCommunicate)
+    r = client.post("/v1/audio/speech", json={"input": "hi", "model": model})
+    assert r.status_code == 200
+
+
+def test_model_broken_json_returns_422():
+    """Kaputtes JSON im model-Feld -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech",
+                   json={"input": "hi", "model": "{not valid json"})
+    assert r.status_code == 422
+    assert "ungueltiges JSON" in r.json()["detail"] or "model" in r.json()["detail"]
+
+
+def test_model_unknown_name_returns_422():
+    """Unbekannter Modellname (reiner String) -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech",
+                   json={"input": "hi", "model": "whisper-xl"})
+    assert r.status_code == 422
+    assert "unbekannt" in r.json()["detail"].lower()
+
+
+def test_model_json_array_returns_422():
+    """JSON-Array statt Objekt -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech",
+                   json={"input": "hi", "model": '["tts-1"]'})
+    assert r.status_code == 422
+
+
+def test_parse_model_config_unit():
+    """Direkter Unit-Test des Parsers (ohne HTTP)."""
+    import main as m
+
+    defaults = {"voice": "de-DE-KatjaNeural", "audio_format": "mp3", "max_workers": 10}
+
+    cfg = m.parse_model_config('{"model":"edgetts","max_workers":2}', defaults, "t1")
+    assert cfg["max_workers"] == 2
+    assert cfg["audio_format"] == "mp3"  # nicht ueberschrieben
+
+    cfg = m.parse_model_config("edgetts", defaults, "t2")
+    assert cfg == defaults
+
+    with pytest.raises(HTTPException) as ei:
+        m.parse_model_config("{kaputt", defaults, "t3")
+    assert ei.value.status_code == 422

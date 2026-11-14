@@ -1,10 +1,11 @@
 import asyncio
+import json
 import re
 import subprocess
 import uuid
 from datetime import datetime
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import edge_tts
@@ -16,6 +17,9 @@ RED = "\033[91m"
 RESET = "\033[0m"
 MAX_RETRIES = 3
 BACKOFF_SECONDS = (0.5, 1.0, 2.0)
+
+# Zulaessige Basis-Modelle (case-insensitive)
+VALID_MODELS = {"tts-1", "edgetts"}
 
 
 def _ts() -> str:
@@ -41,6 +45,73 @@ class TTSRequest(BaseModel):
     max_chars: int = 300
     max_workers: int = 10
     audio_format: str = "mp3"  # "ogg", "wav" oder "mp3"
+
+
+# --- MODEL-CONFIG-PARSER ----------------------------------------------------
+def parse_model_config(model: str, request_defaults: dict, request_id: str) -> dict:
+    """Wertet das `model`-Feld aus.
+
+    Stufe 1: JSON-Konstrukt (`{`/`[`) -> dict parsen, Basis-Modell und
+             Steuerparameter ueberschreiben die Request-Defaults.
+    Stufe 2: reiner Modell-String -> case-insensitives Matching.
+    Stufe 3: Fehler -> rotes _error() + HTTPException(422).
+
+    Rueckgabe: effektive Konfiguration (dict).
+    """
+    config = dict(request_defaults)
+    raw = (model or "").strip()
+
+    # --- Stufe 1: JSON-Konstrukt -------------------------------------------
+    if raw.startswith("{") or raw.startswith("["):
+        try:
+            parsed = json.loads(raw)
+        except Exception as e:
+            detail = f"model: ungueltiges JSON ({e})"
+            _error(f"[{request_id}] {detail} | raw={raw[:200]}")
+            raise HTTPException(status_code=422, detail=detail)
+
+        if not isinstance(parsed, dict):
+            detail = f"model: JSON muss ein Objekt sein, bekam {type(parsed).__name__}"
+            _error(f"[{request_id}] {detail}")
+            raise HTTPException(status_code=422, detail=detail)
+
+        inner_model = str(parsed.get("model", "edgetts")).strip().lower()
+        if inner_model not in VALID_MODELS:
+            detail = (f"model: unbekanntes Modell {inner_model!r} "
+                      f"(zulaessig: {', '.join(sorted(VALID_MODELS))})")
+            _error(f"[{request_id}] {detail}")
+            raise HTTPException(status_code=422, detail=detail)
+
+        # Parameter-Overrides
+        if "narrator_voice" in parsed:
+            config["voice"] = str(parsed["narrator_voice"])
+        if "audio_format" in parsed:
+            fmt = str(parsed["audio_format"]).strip().lower()
+            if fmt not in ("mp3", "ogg", "wav"):
+                detail = f"model.audio_format: ungueltig {fmt!r} (mp3/ogg/wav)"
+                _error(f"[{request_id}] {detail}")
+                raise HTTPException(status_code=422, detail=detail)
+            config["audio_format"] = fmt
+        if "max_workers" in parsed:
+            try:
+                config["max_workers"] = int(parsed["max_workers"])
+            except (TypeError, ValueError):
+                detail = f"model.max_workers: kein int ({parsed['max_workers']!r})"
+                _error(f"[{request_id}] {detail}")
+                raise HTTPException(status_code=422, detail=detail)
+        if "split_mode" in parsed:
+            config["split_mode"] = str(parsed["split_mode"])
+
+        return config
+
+    # --- Stufe 2: reiner Modell-String -------------------------------------
+    lowered = raw.lower()
+    if lowered not in VALID_MODELS:
+        detail = (f"model: unbekannter Modellname {raw!r} "
+                  f"(zulaessig: {', '.join(sorted(VALID_MODELS))})")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=422, detail=detail)
+    return config
 
 
 # --- 1. HIERARCHICAL SPLIT --------------------------------------------------
@@ -176,25 +247,33 @@ async def stream_tts_parallel(text: str, voice: str, speed: float, prebuffer: bo
 async def generate_speech(request: TTSRequest):
     request_id = uuid.uuid4().hex[:8]
 
-    _log(f"[{request_id}] POST /v1/audio/speech voice={request.voice} "
-         f"format={request.audio_format} input={request.input!r}")
+    # Effektive Config aus model-Feld (JSON oder reiner String) ableiten
+    defaults = {
+        "voice": request.voice,
+        "audio_format": request.audio_format,
+        "max_workers": request.max_workers,
+    }
+    config = parse_model_config(request.model, defaults, request_id)
+
+    _log(f"[{request_id}] POST /v1/audio/speech voice={config['voice']} "
+         f"format={config['audio_format']} input={request.input!r}")
 
     media_types = {
         "ogg": "audio/ogg",
         "wav": "audio/wav",
         "mp3": "audio/mpeg"
     }
-    m_type = media_types.get(request.audio_format, "audio/ogg")
+    m_type = media_types.get(config["audio_format"], "audio/ogg")
 
     return StreamingResponse(
         stream_tts_parallel(
             request.input,
-            request.voice,
+            config["voice"],
             request.speed,
             request.prebuffer,
             request.max_chars,
-            request.max_workers,
-            request.audio_format,
+            config["max_workers"],
+            config["audio_format"],
             request_id,
         ),
         media_type=m_type,
