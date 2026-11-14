@@ -267,7 +267,7 @@ def test_model_config_json_overrides(client):
     assert seen["voice"] == "de-DE-ConradNeural"
 
 
-@pytest.mark.parametrize("model", ["tts-1", "edgetts", "TTS-1", "EdgeTTS"])
+@pytest.mark.parametrize("model", ["edgetts", "EdgeTTS", "ALL", "all"])
 def test_model_plain_string_accepted(monkeypatch, client, model):
     """Reiner Modell-String (case-insensitive) wird akzeptiert."""
     class FakeCommunicate:
@@ -278,8 +278,54 @@ def test_model_plain_string_accepted(monkeypatch, client, model):
             yield {"type": "audio", "data": MP3_SILENCE_FRAME}
 
     monkeypatch.setattr("main.edge_tts.Communicate", FakeCommunicate)
-    r = client.post("/v1/audio/speech", json={"input": "hi", "model": model})
+    payload = {"input": "hi", "model": model}
+    if model.lower() == "all":
+        payload["voice"] = "etts:de-DE-KatjaNeural"
+    r = client.post("/v1/audio/speech", json=payload)
     assert r.status_code == 200
+
+
+def test_model_tts1_now_rejected():
+    """"tts-1" ist entfernt -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech", json={"input": "hi", "model": "tts-1"})
+    assert r.status_code == 422
+    assert "unbekannt" in r.json()["detail"].lower() or "tts-1" in r.json()["detail"]
+
+
+def test_model_all_requires_prefix(client):
+    """"all"-Modus ohne Präfix -> HTTP 422."""
+    r = client.post("/v1/audio/speech",
+                    json={"input": "hi", "model": "all", "voice": "de-DE-KatjaNeural"})
+    assert r.status_code == 422
+
+
+def test_model_all_unknown_prefix_returns_422():
+    """"all"-Modus mit unbekanntem Praefix -> HTTP 422."""
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech",
+                   json={"input": "hi", "model": "all", "voice": "cb:de-DE-KatjaNeural"})
+    assert r.status_code == 422
+    assert "Präfix" in r.json()["detail"] or "prefix" in r.json()["detail"].lower()
+
+
+def test_model_all_valid_prefix_with_narrator_voice(monkeypatch):
+    """"all"-Modus im JSON mit narrator_voice -> Praefix wird aufgeloest."""
+    seen = {}
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate=None):
+            seen.update(voice=voice)
+
+        async def stream(self):
+            yield {"type": "audio", "data": MP3_SILENCE_FRAME}
+
+    monkeypatch.setattr("main.edge_tts.Communicate", FakeCommunicate)
+    cfg = '{"model":"all","narrator_voice":"etts:de-DE-ConradNeural"}'
+    with _strict_client() as c:
+        r = c.post("/v1/audio/speech", json={"input": "hi", "model": cfg})
+    assert r.status_code == 200
+    assert seen["voice"] == "de-DE-ConradNeural"
 
 
 def test_model_broken_json_returns_422():
@@ -304,7 +350,7 @@ def test_model_json_array_returns_422():
     """JSON-Array statt Objekt -> HTTP 422."""
     with _strict_client() as c:
         r = c.post("/v1/audio/speech",
-                   json={"input": "hi", "model": '["tts-1"]'})
+                   json={"input": "hi", "model": '["edgetts"]'})
     assert r.status_code == 422
 
 
@@ -319,7 +365,8 @@ def test_parse_model_config_unit():
     assert cfg["audio_format"] == "mp3"  # nicht ueberschrieben
 
     cfg = m.parse_model_config("edgetts", defaults, "t2")
-    assert cfg == defaults
+    assert cfg["_model"] == "edgetts"
+    assert cfg["max_workers"] == 10
 
     with pytest.raises(HTTPException) as ei:
         m.parse_model_config("{kaputt", defaults, "t3")

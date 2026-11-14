@@ -19,7 +19,17 @@ MAX_RETRIES = 3
 BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 
 # Zulaessige Basis-Modelle (case-insensitive)
-VALID_MODELS = {"tts-1", "edgetts"}
+VALID_MODELS = {"edgetts", "all"}
+
+# Provider-Praefixe fuer den Router-Modus (`provider:voice_id`)
+PROVIDER_PREFIXES = {
+    "etts": "edgetts",
+    "edgetts": "edgetts",
+    # vorbereitet fuer spaetere Backends:
+    # "cb": "chatterbox",
+    # "qwen": "qwen",
+    # "at": "azure",
+}
 
 
 def _ts() -> str:
@@ -39,7 +49,7 @@ def _error(msg: str) -> None:
 class TTSRequest(BaseModel):
     input: str
     voice: str = "de-DE-KatjaNeural"
-    model: str = "tts-1"
+    model: str = "edgetts"
     speed: float = 1.0
     prebuffer: bool = False
     max_chars: int = 300
@@ -48,6 +58,40 @@ class TTSRequest(BaseModel):
 
 
 # --- MODEL-CONFIG-PARSER ----------------------------------------------------
+def resolve_voice(voice: str, model: str, request_id: str) -> str:
+    """Loest einen Stimmnamen fuer den Router-Modus auf.
+
+    Direktmodus (`model == "edgetts"`): Name bleibt unveraendert.
+    Router-Modus (`model == "all"`): `provider:voice_id` -> voice_id; das
+    Praefix muss in PROVIDER_PREFIXES bekannt sein.
+
+    Wirft HTTPException(422) bei fehlendem/ungueltigem Praefix.
+    """
+    if model != "all":
+        return voice
+
+    if ":" not in voice:
+        detail = (f"voice: im all-Modus wird 'provider:voice_id' erwartet, "
+                  f"bekam {voice!r}")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=422, detail=detail)
+
+    prefix, _, voice_id = voice.partition(":")
+    prefix = prefix.strip().lower()
+    if not voice_id.strip():
+        detail = f"voice: leerer voice_id nach Präfix {prefix!r}"
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=422, detail=detail)
+    if prefix not in PROVIDER_PREFIXES:
+        known = ", ".join(sorted(PROVIDER_PREFIXES))
+        detail = (f"voice: unbekanntes Provider-Präfix {prefix!r} "
+                  f"(bekannt: {known})")
+        _error(f"[{request_id}] {detail}")
+        raise HTTPException(status_code=422, detail=detail)
+
+    return voice_id
+
+
 def parse_model_config(model: str, request_defaults: dict, request_id: str) -> dict:
     """Wertet das `model`-Feld aus.
 
@@ -102,6 +146,7 @@ def parse_model_config(model: str, request_defaults: dict, request_id: str) -> d
         if "split_mode" in parsed:
             config["split_mode"] = str(parsed["split_mode"])
 
+        config["_model"] = inner_model
         return config
 
     # --- Stufe 2: reiner Modell-String -------------------------------------
@@ -111,6 +156,7 @@ def parse_model_config(model: str, request_defaults: dict, request_id: str) -> d
                   f"(zulaessig: {', '.join(sorted(VALID_MODELS))})")
         _error(f"[{request_id}] {detail}")
         raise HTTPException(status_code=422, detail=detail)
+    config["_model"] = lowered
     return config
 
 
@@ -254,6 +300,10 @@ async def generate_speech(request: TTSRequest):
         "max_workers": request.max_workers,
     }
     config = parse_model_config(request.model, defaults, request_id)
+
+    # Router-Aufloesung: im all-Modus muss voice ein bekanntes Praefix haben
+    effective_voice = resolve_voice(config["voice"], config["_model"], request_id)
+    config["voice"] = effective_voice
 
     _log(f"[{request_id}] POST /v1/audio/speech voice={config['voice']} "
          f"format={config['audio_format']} input={request.input!r}")
