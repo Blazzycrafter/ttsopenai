@@ -69,3 +69,13 @@ Commit in zwei Teilen empfohlen:
 1. Haupt-Commit: `main.py`, `edgytts.py`, `tests/test_tts.py`, `README.md`.
 2. separater Commit: `AGENTS.md`, `ObsidianVault/` (Doku/Wissensbasierung).
 3. `old_main.py` vorher manuell entscheiden.
+
+## Umsetzung (2026-11-14)
+
+- `old_main.py` entfernt — war eine fruehere main.py-Version mit bereits
+  implementiertem `prebuffer`; Inhalt als Referenz hiermit erfasst.
+- Commit `defc5f7`: Haupt-Commit (Code/Tests/README), 4 Dateien, +224/-12.
+- Commit `da85917`: Vault + AGENTS.md, 13 Dateien, +964.
+- Branch `master` steht **ahead 2**, Push ausdruecklich NICHT durchgefuehrt
+  (Nutzer-Anweisung). Remote prueft via gh: privat, Identity passt,
+  keine Credentials im Diff.

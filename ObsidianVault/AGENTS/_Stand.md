@@ -64,8 +64,9 @@ Weitere offene Punkte siehe unten.
 6. **Empfindlichkeit `max_workers=10`:** Parallelität über dem
    Microsoft-Limit kann HTTP 401/449/429 auslösen — falls Nutzer das melden,
    Drosselung im Code einfügen (Retry/Backoff).
-7. **`old_main.py`** liegt untracked im Projekt — entweder nach `WISSEN/` oder
-   nach `PROJEKT/` archivieren bzw. löschen, sobald die Funktionen erfasst sind.
+7. **`old_main.py`** entfernt (2026-11-14, nicht committed): war eine fruehere
+   main.py-Version mit bereits implementiertem `prebuffer`. Inhalt und
+   Kontext dokumentiert in `BEFUNDE/20261114_commit_review.md`.
 
 ## Metriken-Basis (pygount, 2026-11-14)
 
