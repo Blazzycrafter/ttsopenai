@@ -4,11 +4,11 @@
     "type": "split",
     "children": [
       {
-        "id": "c77896f835e0454d",
+        "id": "bee02bd2608f6d21",
         "type": "tabs",
         "children": [
           {
-            "id": "eb096a5ec42244ea",
+            "id": "bc8e52b185ccbbf8",
             "type": "leaf",
             "state": {
               "type": "graph",
@@ -184,7 +184,7 @@
       "bases:Neue Base erstellen": false
     }
   },
-  "active": "eb096a5ec42244ea",
+  "active": "bc8e52b185ccbbf8",
   "lastOpenFiles": [
     "BEFUNDE/20261114_split_mode_none.md",
     "BEFUNDE/20261114_chatterbox_provider.md",
